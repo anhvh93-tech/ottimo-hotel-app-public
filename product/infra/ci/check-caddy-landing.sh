@@ -23,6 +23,18 @@
 #     – the right password passes on all four operations and the api still sees no Authorization; no or a wrong
 #     password → 401 with X-Robots-Tag noindex, nothing reaches the api
 # and with LANDING_PUBLIC_API unset (the default): form-token, price-estimate and monthly-rates → 404.
+# FB-INV-014 counting /e/1/… (DATA spec A–B; SEC SEC-on-web-analytics.md 3a + cards 01/02/05–08, SEC-on-fb-inv-014-spec.md
+# 5 rows 1, 2, 5–9, card R5-06), the "on" container with LANDING_EVENTS=on, the "off" one without it:
+#   - path_regexp = regex.jq(infra/server/landing-events/track-allowlist.json); FE-LP's JSON = the infra copy and FE-LP's
+#     track-regex.mjs prints the same text (both once on the branch)
+#   - valid POST (with/without same-origin Origin / Sec-Fetch-Site) → 204, no body, no-store, security headers, no
+#     Set-Cookie; Sec-GPC: 1 → 204 not logged; query, bare "?", %2F, %70, dot segment, trailing slash, upper case, other
+#     version, value or pair outside the list, cross-site, foreign Origin, GET/HEAD/PUT/OPTIONS, a body, chunked → 404,
+#     logged nowhere
+#   - routing of the loggers: valid signals only in the events file (0600), never on stdout; pages stay on stdout as
+#     http.log.access.main with IP /24; events lines carry only the allowed keys, ts to the hour UTC, no query;
+#     aggregate.jq counts the real lines; off (default): /e/* 204, nothing logged, no events file; LANDING_EVENTS=yes
+#     does not adapt
 # Needs Docker + curl. Exit 0 = ok, 1 = a rule is broken. CHECK_LANDING_CADDYFILE runs the checks on another file
 # (only to show that a check goes red on an older Caddyfile).
 set -Eeuo pipefail
@@ -74,13 +86,13 @@ EOF
 chmod -R a+rX "$work"
 docker network create "$net" >/dev/null
 docker run -d --name "$net-api" --network "$net" --network-alias api -v "$work/api.caddy:/etc/caddy/Caddyfile:ro" "$CADDY_IMAGE" >/dev/null
-run_landing() { # name host-port api-switch [access-snippet]
+run_landing() { # name host-port api-switch [access-snippet]   (LE=on|off → LANDING_EVENTS; unset = not passed)
   docker run -d --name "$1" --network "$net" -e LANDING_HOST=landing.localhost -e LANDING_WWW_HOST=www.landing.localhost \
-    -e ACME_EMAIL=ops@example.invalid -e LANDING_PUBLIC_API="$3" \
+    -e ACME_EMAIL=ops@example.invalid -e LANDING_PUBLIC_API="$3" ${LE:+-e LANDING_EVENTS="$LE"} \
     -v "$caddyfile:/etc/caddy/Caddyfile:ro" -v "$work/site:/srv/landing:ro" -v "${4:-$work/access}:/run/secrets/landing_access:ro" \
     -p "127.0.0.1:$2:443" "$CADDY_IMAGE" >/dev/null
 }
-run_landing "$net-on" "$port" on
+LE=on run_landing "$net-on" "$port" on
 run_landing "$net-off" "$port_off" ''
 run_landing "$net-stg" "$port_stg" on "$work/access-stg"
 sleep 4
@@ -231,5 +243,125 @@ out=$(req "$port_off" GET "/v1/public/properties/dlt/price-estimate?$pq")
 out=$(req "$port_off" GET /v1/public/properties/dlt/monthly-rates)
 [ "${out%% *}" = 404 ] && ok "LANDING_PUBLIC_API unset → monthly-rates 404" || bad "proxy off, monthly-rates: $out"
 
+# ── FB-INV-014 anonymous counting /e/1/… (DATA spec A1–A5, B1; SEC SEC-on-web-analytics.md 3a + cards 01, 02, 05–08;
+#    SEC-on-fb-inv-014-spec.md 5 rows 1, 2, 5–9 + card R5-06). "$net-on" runs LANDING_EVENTS=on, "$net-off" without
+#    the variable (default off). ──
+le_dir="$here/../server/landing-events"
+# 1. one allowlist, one regex (SEC FB-R3-SEC-DATA-04 (e), A2): the path_regexp of Caddyfile.landing = regex.jq on the
+#    infra copy of the allowlist; FE-LP's file (apps/landing-web/src/lib/track-allowlist.json) must be the same bytes,
+#    and FE-LP's generator (scripts/track-regex.mjs) must print the same text, once they are on this branch.
+want_re=$(jq -r -f "$le_dir/regex.jq" "$le_dir/track-allowlist.json")
+have_re=$(sed -n 's/^[[:space:]]*path_regexp \(\^\/e\/.*\)$/\1/p' "$caddyfile")
+[ -n "$want_re" ] && [ "$have_re" = "$want_re" ] && ok "events regex in the Caddyfile = regex.jq(track-allowlist.json)" \
+  || bad "events regex in the Caddyfile differs from regex.jq(track-allowlist.json)"
+fe_json="$here/../../apps/landing-web/src/lib/track-allowlist.json"
+fe_gen="$here/../../apps/landing-web/scripts/track-regex.mjs"
+if [ -f "$fe_json" ]; then
+  cmp -s "$fe_json" "$le_dir/track-allowlist.json" && ok "FE-LP track-allowlist.json = infra copy (landing-events/track-allowlist.json)" \
+    || bad "FE-LP track-allowlist.json differs from infra/server/landing-events/track-allowlist.json – change both in one PR"
+else echo "note FE-LP track-allowlist.json not on this branch yet – infra copy used"; fi
+if [ -f "$fe_gen" ] && command -v node >/dev/null; then
+  fe_re=$(node "$fe_gen" 2>/dev/null | tr -d '\r' | sed -n '/^\^\/e\//p' | head -n 1)
+  [ "$fe_re" = "$want_re" ] && ok "FE-LP track-regex.mjs prints the same regex" || bad "FE-LP track-regex.mjs prints another regex: ${fe_re:0:80}"
+elif [ -f "$fe_gen" ]; then bad "node missing: cannot compare FE-LP track-regex.mjs"; fi
+
+ev() { # port path [curl args…] → "<code> <body>"
+  local p="$1" path="$2"; shift 2
+  curl --silent --insecure --max-time 15 --retry 3 --retry-delay 1 --retry-all-errors --path-as-is \
+    --resolve "landing.localhost:$p:127.0.0.1" -o "$work/body" -D "$work/hdr" -w '%{http_code}' "$@" "https://landing.localhost:$p$path" \
+    || true
+  printf ' '; head -c 100 "$work/body" 2>/dev/null || true
+}
+events_file() { docker exec "$1" sh -c 'cat /data/events/events.log 2>/dev/null' || true; }
+stdout_of() { docker logs "$1" 2>&1 || true; }
+good=/e/1/pv/home/en/direct/d
+# 2. valid signals → 204, empty body, no-store, every security header, no Set-Cookie (FB-R3-SEC-DATA-08)
+for c in "$good|" "/e/1/sec/rooms/ru/google/m|Origin: https://landing.localhost" "/e/1/faq/q12/ko/qr/m|Sec-Fetch-Site: same-origin" \
+  "/e/1/room/signature-two-bedrooms/zh/self/d|Content-Length: 0"; do
+  path=${c%%|*} h=${c#*|}
+  out=$(ev "$port" "$path" -X POST ${h:+-H "$h"})
+  if [ "$out" = "204 " ] && grep -qi '^cache-control: no-store' "$work/hdr" && ! grep -qi '^set-cookie' "$work/hdr" \
+    && grep -qi '^strict-transport-security: max-age=31536000; includeSubDomains' "$work/hdr" \
+    && grep -qi "^content-security-policy: default-src 'self'" "$work/hdr" && grep -qi '^x-content-type-options: nosniff' "$work/hdr" \
+    && grep -qi '^x-frame-options: DENY' "$work/hdr" && grep -qi '^referrer-policy: strict-origin-when-cross-origin' "$work/hdr"; then
+    ok "valid signal ${path}${h:+ ($h)} → 204, no body, no-store, security headers, no Set-Cookie"
+  else bad "valid signal $path ${h:+($h) }→ ${out:0:60} $(tr -d '\r' < "$work/hdr" | tr '\n' ' ' | head -c 200)"; fi
+done
+out=$(ev "$port" /e/1/call/book/vi/zalo/m -X POST --http1.1 -H "Content-Length: 0")
+[ "$out" = "204 " ] && ok "valid signal over HTTP/1.1 (Content-Length: 0) → 204" || bad "HTTP/1.1 valid signal → ${out:0:60}"
+# 3. Sec-GPC: 1 → 204, never logged
+out=$(ev "$port" /e/1/zalo/sticky/vi/facebook/m -X POST -H 'Sec-GPC: 1')
+[ "$out" = "204 " ] && grep -qi '^cache-control: no-store' "$work/hdr" && ok "Sec-GPC: 1 → 204" || bad "Sec-GPC → $out"
+# 4. everything else under /e/ → 404, never logged (SEC FB-R3-SEC-DATA-05, FB-R5-SEC-DATA-06)
+refused=("$good?name=0912345678|" "$good?|" "/e/1/pv%2Fhome/en/direct/d|" "/e/1/%70v/home/en/direct/d|" "/e/1/pv/home/en/direct/x/../d|"
+  "/e/1/pv/home/en/direct/d/|" "/E/1/pv/home/en/direct/d|" "/e/2/pv/home/en/direct/d|" "/e/1/pv/home/en/direct|"
+  "/e/1/pv/0912345678/en/direct/d|" "/e/1/pv/home/ja/direct/d|" "/e/1/pv/home/en/l.facebook.com/d|" "/e/1/pv/home/en/direct/t|"
+  "/e/1/pv/na/en/direct/d|" "/e/1/PV/home/en/direct/d|" "$good|Sec-Fetch-Site: cross-site" "$good|Sec-Fetch-Site: same-site"
+  "$good|Origin: https://evil.example" "$good|Origin: null" "$good|Origin: http://landing.localhost")
+for c in "${refused[@]}"; do
+  path=${c%%|*} h=${c#*|}
+  out=$(ev "$port" "$path" -X POST ${h:+-H "$h"})
+  [ "${out%% *}" = 404 ] && grep -qi '^cache-control: no-store' "$work/hdr" && ok "404: POST $path${h:+ ($h)}" || bad "POST $path ${h:+($h) }→ ${out:0:60}"
+done
+for m in GET HEAD PUT OPTIONS; do
+  if [ "$m" = HEAD ]; then out=$(curl --silent --insecure --max-time 15 --resolve "landing.localhost:$port:127.0.0.1" --head -o /dev/null \
+      -w '%{http_code}' "https://landing.localhost:$port$good" || true)
+  else out=$(ev "$port" "$good" -X "$m"); fi
+  [ "${out%% *}" = 404 ] && ok "404: $m $good" || bad "$m $good → ${out:0:60}"
+done
+out=$(ev "$port" "$good" -X POST --data 'x=1')
+[ "${out%% *}" = 404 ] && ok "404: POST with a body" || bad "POST with a body → ${out:0:60}"
+out=$(ev "$port" "$good" -X POST --http1.1 -H 'Transfer-Encoding: chunked' --data-binary 'x')
+[ "${out%% *}" = 404 ] && ok "404: POST chunked (HTTP/1.1)" || bad "POST chunked → ${out:0:60}"
+out=$(ev "$port" "$good" -X POST --http1.1)   # HTTP/1.1 without Content-Length (browsers send 0)
+[ "${out%% *}" = 404 ] && ok "404: POST over HTTP/1.1 without Content-Length" || bad "HTTP/1.1 without Content-Length → ${out:0:60}"
+sleep 1
+# 5. where the lines went (SEC FB-R3-SEC-DATA-01 (a)–(c), -02)
+ef=$(events_file "$net-on"); so=$(stdout_of "$net-on")
+[ "$(grep -c '"uri":"/e/' <<<"$ef" || true)" = 5 ] && ok "events file: exactly the 5 valid signals (GPC and refused ones absent)" \
+  || bad "events file has $(grep -c '"uri":"/e/' <<<"$ef" || true) /e/ lines (expected 5)"
+grep -q '"uri":"/e/' <<<"$so" && bad "a /e/ request reached stdout (log main)" || ok "no /e/ request on stdout (valid ones go to the file only, refused ones nowhere)"
+grep -q 'zalo/sticky' <<<"$ef$so" && bad "the Sec-GPC signal was logged" || ok "Sec-GPC signal logged nowhere"
+out=$(ev "$port" / ); out=$(ev "$port" /missing-page); sleep 1
+so=$(stdout_of "$net-on")
+grep '"uri":"/"' <<<"$so" | grep -q '"logger":"http.log.access.main"' && grep -q '"uri":"/missing-page"' <<<"$so" \
+  && ok "GET / and a 404 page stay on stdout, logger http.log.access.main" || bad "page requests not on stdout as main"
+grep '"uri":"/"' <<<"$so" | grep -q '"remote_ip":"[0-9.]*\.0"' && ok "stdout still masks the client address to /24" || bad "stdout: IP /24 mask missing"
+grep -q '"uri":"/' <<<"$(events_file "$net-on" | grep -v '"uri":"/e/')" && bad "a page request reached the events file" \
+  || ok "no page request in the events file"
+# keys, time, query (SEC FB-R3-SEC-DATA-02; DATA B1 step 2)
+keys_ok=1
+while IFS= read -r l; do
+  [ -n "$l" ] || continue
+  jq -e '(keys - ["level","ts","logger","msg","request","bytes_read","size","status"]) == []
+    and ((.request | keys) - ["proto","method","host","uri"]) == [] and (.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}Z$"))
+    and (.request.uri | contains("?") | not) and .logger == "http.log.access.events" and .status == 204' <<<"$l" >/dev/null || keys_ok=0
+done <<<"$ef"
+[ "$keys_ok" = 1 ] && ok "events lines: allowed keys only (no IP, port, headers, TLS, duration), ts to the hour UTC, no query" \
+  || bad "an events line has a forbidden key, a finer time or a query"
+grep -Eq 'remote_ip|client_ip|remote_port|headers|"tls"|duration|user_id|Mozilla|curl/' <<<"$ef" && bad "events file holds a client detail" \
+  || ok "events file holds no client detail"
+mode=$(docker exec "$net-on" stat -c '%a' /data/events/events.log 2>/dev/null || echo none)
+[ "$mode" = 600 ] && ok "events file mode 0600" || bad "events file mode $mode"
+# 6. the daily script counts exactly what Caddy wrote (same regex, same allowlist; DATA B1)
+le_day=$(jq -r 'select(.request.uri == "/e/1/pv/home/en/direct/d") | .ts' <<<"$ef" | head -n 1 \
+  | jq -Rr 'strptime("%Y-%m-%dT%HZ") | mktime + 25200 | strftime("%Y-%m-%d")')
+agg=$( { echo '#FILE events.log'; printf '%s\n' "$ef"; } | jq -R -n --arg day "$le_day" --arg re "$want_re" \
+  --slurpfile al "$le_dir/track-allowlist.json" -f "$le_dir/aggregate.jq" )
+[ "$(jq -c '[.valid, .bad_line, .invalid_pair, .counts["pv,home,en,direct,d"]]' <<<"$agg")" = '[5,0,0,1]' ] \
+  && ok "aggregate.jq on the real Caddy lines: 5 valid, 0 bad_line, 0 invalid_pair" || bad "aggregate.jq on Caddy lines: $(jq -c 'del(.files)' <<<"$agg")"
+# 7. LANDING_EVENTS unset (default off): /e/* → 204 no-store, nothing logged, no events file at all (FB-R3-SEC-DATA-07)
+for c in "POST $good" "POST /e/1/pv/home/en/direct/x" "GET /e/anything"; do
+  out=$(ev "$port_off" "${c#* }" -X "${c%% *}")
+  [ "$out" = "204 " ] && grep -qi '^cache-control: no-store' "$work/hdr" && ok "events off: $c → 204 no-store" || bad "events off: $c → ${out:0:60}"
+done
+sleep 1
+docker exec "$net-off" sh -c 'ls /data/events 2>/dev/null | grep -q .' && bad "events off: an events file exists" || ok "events off: no events file created"
+grep -q '"uri":"/e/' <<<"$(stdout_of "$net-off")" && bad "events off: /e/ logged on stdout" || ok "events off: /e/ not logged"
+# 8. an unknown switch value does not start (deploy-landing.sh / landing-events.sh refuse it before)
+if docker run --rm -e LANDING_HOST=landing.localhost -e LANDING_WWW_HOST=www.landing.localhost -e ACME_EMAIL=ops@example.invalid \
+  -e LANDING_EVENTS=yes -v "$caddyfile:/etc/caddy/Caddyfile:ro" -v "$work/access:/run/secrets/landing_access:ro" "$CADDY_IMAGE" \
+  caddy adapt --config /etc/caddy/Caddyfile >/dev/null 2>&1; then bad "LANDING_EVENTS=yes adapts"; else ok "LANDING_EVENTS=yes refused by Caddy"; fi
+
 if [ "$fails" -gt 0 ]; then echo "::error::Caddyfile.landing: $fails check(s) failed"; exit 1; fi
-echo "OK: Caddyfile.landing – only the four public operations reach the api (form ≤ 16 KB, price GET ≤ 256-byte query, monthly-rates GET without query, no Authorization header), 404 by language, everything else 404"
+echo "OK: Caddyfile.landing – only the four public operations reach the api (form ≤ 16 KB, price GET ≤ 256-byte query, monthly-rates GET without query, no Authorization header), 404 by language, everything else 404; /e/1/… counting: clean signals only, to the events file only, off by default"

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "events": {
+    "pv": ["home", "privacy", "notfound"],
+    "sec": ["why", "rooms", "amenities", "location", "book", "faq", "contact"],
+    "plan": ["hero", "header", "menu", "sticky", "location"],
+    "room": ["standard-studio-city-view", "standard-studio-garden-view", "premium-one-bedroom-1", "signature-two-bedrooms"],
+    "gallery": ["standard-studio-city-view", "standard-studio-garden-view", "premium-one-bedroom-1", "signature-two-bedrooms"],
+    "zalo": ["hero", "header", "sticky", "book", "contact", "footer"],
+    "call": ["book", "contact"],
+    "whatsapp": ["contact"],
+    "telegram": ["contact"],
+    "viber": ["contact"],
+    "email": ["contact", "footer"],
+    "facebook": ["contact", "footer"],
+    "map": ["location"],
+    "addr": ["location"],
+    "lang": ["header", "suggest"],
+    "faq": ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8", "q9", "q10", "q11", "q12"],
+    "form_start": ["book"]
+  },
+  "langs": ["en", "vi", "ko", "zh", "ru"],
+  "srcs": ["google", "facebook", "zalo", "instagram", "qr", "other", "direct", "self"],
+  "devs": ["m", "d"]
+}
