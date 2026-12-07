@@ -1,41 +1,70 @@
 -- FB-INV-014 part 2 (DATA spec rounds/round-05/fb-inv-014/DATA-spec.md section D): guest demographics by month,
 -- AGGREGATE COUNTS ONLY. READ ONLY transaction, rolled back. No column of any guest or reservation row is printed:
--- the output is  month | basis | dimension | value | guests  where guests is a number >= 3 or the text '<3'.
--- Never printed: names, codes (guest, reservation, OTA ref), contact data, ID numbers, dates of birth, exact ages,
--- gender, money of any kind. The results are shown to INV only and are NEVER committed to the repository.
+-- the output is  month | basis | dimension | value | guests  where guests is a number >= 3, except a month total
+-- under 3, which prints '<3'. Never printed: names, codes (guest, reservation, OTA ref), contact data, ID numbers,
+-- dates of birth, exact ages, gender, money of any kind. The results are shown to INV only and are NEVER committed to
+-- the repository, Drive, email or a subagent (SEC FB-R5-SEC-DATA-02).
 --
--- Run ONLY through the OPS wrapper (bin/guest-demographics.sh – section E of the spec), which passes with psql -v:
---   property    property code, e.g. DLT
+-- Run ONLY through the OPS wrapper (bin/guest-demographics.sh – section E of the spec), which passes with psql -X -v:
+--   property    property code, e.g. DLT (wrapper regex ^[A-Z0-9]{2,8}$)
 --   from_month  first month, YYYY-MM
---   to_month    last month (inclusive), YYYY-MM – at most 24 months after from_month (the wrapper checks)
--- Superuser over the container socket, like the other read-only checks (us155-smoke-counts.sql): RLS is bypassed,
--- so the property filter below is the tenant boundary.
+--   to_month    last month (inclusive), YYYY-MM – at most 24 months including from_month
+--   basis       in_house | arrival – ONE basis per run (default in_house when the variable is not set)
+-- The guard statement below re-checks all four and stops the run (division by zero + ON_ERROR_STOP, exit != 0,
+-- nothing else printed) unless exactly one property has that code and every parameter is valid.
+-- Run as ottimo_readonly (BYPASSRLS, NOLOGIN, SET ROLE by the wrapper) in a READ ONLY transaction, behind the guard
+-- row; RLS is bypassed, so the property filter below is the tenant boundary.
 --
--- Who is counted: adults of real stays – the booker of the reservation plus its companions (reservation_guest role
--- 'companion'). Children are NOT counted: their data is encrypted (C3) and they are minors. A stay is real when the
--- reservation is in_house or checked_out (hold, confirmed, cancelled, no_show are excluded).
--- Two bases per month:
+-- Who is counted: people aged 16 or more of real stays – the booker of the reservation plus its companions
+-- (reservation_guest role 'companion'). Children (role 'child') are NOT read: their data is encrypted (C3). A profile
+-- whose date of birth gives an age under 16 on the reference date is excluded from EVERY dimension, total included
+-- (R-CON-05; SEC FB-R5-SEC-DATA-03). A stay is real when the reservation is in_house or checked_out (hold,
+-- confirmed, cancelled, no_show are excluded).
+-- Basis (one per run, never two in one output – SEC FB-R5-SEC-DATA-01 (c)):
 --   arrival   guests whose stay ARRIVED in that month;
 --   in_house  guests who stayed at least one night in that month (arrival_date < month end AND departure > month start).
--- A person is counted once per month and basis (merged profiles resolved to the surviving profile); when a person has
--- several stays in a month, the attributes of the stay with the latest arrival in that month are used.
+-- A person is counted once per month (merged profiles resolved to the surviving profile); when a person has several
+-- stays in a month, the attributes of the stay with the latest arrival in that month are used.
 -- Dimensions are one-way only (no cross-tabs): total, nationality_group, age_band, stay_type, channel_group, channel,
--- website_source. Age = full years on the first day of the month (in_house) or on the arrival date (arrival), from
--- guest.date_of_birth only; no date of birth → 'unknown'. Nationality = guest.nationality_code only (the encrypted or
--- declaration-only fields of guest_document are not read).
--- Small-cell rule (k = 3): a cell under 3 guests prints '<3'. If exactly one cell of a dimension is under 3, the next
--- smallest cell of that dimension is also printed '<3' (otherwise total minus the others gives it away). If the month
--- total is under 3, only the total row is printed, as '<3'.
+-- website_source. Reference date = first day of the month (in_house) or the arrival date (arrival).
+-- Age band: full years on the reference date, from guest.date_of_birth, ONLY for profiles with crm_consent =
+-- 'granted' (purpose P05 "segmentation"); every other profile is 'unknown' (SEC FB-R5-SEC-DATA-03, ESC-053 option A).
+-- Nationality = guest.nationality_code only (the encrypted or declaration-only fields of guest_document are not read).
+-- website_source is printed only when the month's channel cell 'direct:website' is printed on its own (not inside
+-- other_small); otherwise the whole website_source dimension is dropped for that month (SEC R5-01 fix 3).
+-- Small-cell rule (k = 3), "merge, never hide" (SEC FB-R5-SEC-DATA-01): within each dimension the cells are sorted
+-- ascending; every cell under 3 is merged, then the next smallest cells are added until the merged sum is >= 3. The
+-- merged cells print as ONE row value = 'other_small' (their names are never printed), last in the dimension. A
+-- dimension with no cell under 3 merges nothing. If the month total is under 3, only the total row is printed, as '<3'.
 \set ON_ERROR_STOP on
+\if :{?basis}
+\else
+\set basis in_house
+\endif
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL statement_timeout = '60s';
 SET LOCAL lock_timeout = '5s';
+
+-- Guard (SEC FB-R5-SEC-DATA-02 (b)): exactly one property with this code, valid basis and month range. count(*)
+-- keeps the divisor out of plan-time constant folding. The result goes to psql variables (\gset), so it prints
+-- nothing; on failure the division by zero stops the run before the report query.
+SELECT 1 / (CASE WHEN count(*) = 1
+                  AND :'basis' IN ('in_house', 'arrival')
+                  AND :'from_month' ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$'
+                  AND :'to_month' ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$'
+                  AND :'to_month' >= :'from_month'
+                  AND (substr(:'to_month', 1, 4)::int * 12 + substr(:'to_month', 6, 2)::int)
+                    - (substr(:'from_month', 1, 4)::int * 12 + substr(:'from_month', 6, 2)::int) < 24
+                 THEN 1 ELSE 0 END) AS ok
+  FROM property WHERE code = :'property'
+\gset guard_
 
 WITH p AS (
   SELECT pr.id AS property_id,
          pr.organization_id,
          to_date(:'from_month' || '-01', 'YYYY-MM-DD') AS m_from,
          (to_date(:'to_month' || '-01', 'YYYY-MM-DD') + interval '1 month')::date AS m_to,
+         :'basis'::text AS basis,
          3 AS k
     FROM property pr
    WHERE pr.code = :'property'
@@ -65,15 +94,17 @@ WITH p AS (
     JOIN p ON true
     JOIN guest g ON g.organization_id = p.organization_id AND g.id = ps.guest_id
 ), month_person AS (
-  SELECT DISTINCT ON (b.basis, mo.m, pe.person_id)
-         b.basis, mo.m, pe.person_id, s.arrival_date, s.stay_type, s.channel_group, s.channel_code,
-         s.direct_source, s.direct_sub_source
+  -- one basis only: in_house = any night in the month; arrival = arrived in the month
+  SELECT DISTINCT ON (mo.m, pe.person_id)
+         p.basis, mo.m, pe.person_id, s.arrival_date, s.stay_type, s.channel_group, s.channel_code,
+         s.direct_source, s.direct_sub_source,
+         CASE WHEN p.basis = 'arrival' THEN s.arrival_date ELSE mo.m END AS ref_date
     FROM person pe
     JOIN stay s ON s.id = pe.reservation_id
     JOIN months mo ON s.arrival_date < mo.m_end AND s.departure_date > mo.m
-    CROSS JOIN (VALUES ('arrival'), ('in_house')) AS b(basis)
-   WHERE b.basis = 'in_house' OR (s.arrival_date >= mo.m AND s.arrival_date < mo.m_end)
-   ORDER BY b.basis, mo.m, pe.person_id, s.arrival_date DESC, s.id
+    CROSS JOIN p
+   WHERE p.basis = 'in_house' OR (s.arrival_date >= mo.m AND s.arrival_date < mo.m_end)
+   ORDER BY mo.m, pe.person_id, s.arrival_date DESC, s.id
 ), attrs AS (
   SELECT mp.basis, mp.m,
          CASE
@@ -90,12 +121,12 @@ WITH p AS (
            ELSE 'other'
          END AS nationality_group,
          CASE
-           WHEN g.date_of_birth IS NULL THEN 'unknown'
+           -- P05 only (SEC FB-R5-SEC-DATA-03): no consent or no date of birth -> unknown
+           WHEN g.date_of_birth IS NULL OR g.crm_consent <> 'granted' THEN 'unknown'
            ELSE (
              SELECT CASE WHEN a < 25 THEN '<25' WHEN a < 35 THEN '25-34' WHEN a < 45 THEN '35-44'
                          WHEN a < 55 THEN '45-54' WHEN a < 65 THEN '55-64' ELSE '65+' END
-               FROM (SELECT date_part('year', age(CASE WHEN mp.basis = 'arrival' THEN mp.arrival_date ELSE mp.m END,
-                                                  g.date_of_birth))::int AS a) x)
+               FROM (SELECT date_part('year', age(mp.ref_date, g.date_of_birth))::int AS a) x)
          END AS age_band,
          mp.stay_type,
          mp.channel_group,
@@ -107,6 +138,8 @@ WITH p AS (
     FROM month_person mp
     JOIN p ON true
     JOIN guest g ON g.organization_id = p.organization_id AND g.id = mp.person_id
+   -- under 16 on the reference date: out of every dimension, total included (exclusion only, produces no output)
+   WHERE g.date_of_birth IS NULL OR age(mp.ref_date, g.date_of_birth) >= interval '16 years'
 ), cells AS (
   SELECT basis, m, 0 AS ord, 'total' AS dimension, 'all' AS value, count(*) AS n FROM attrs GROUP BY basis, m
   UNION ALL
@@ -123,21 +156,30 @@ WITH p AS (
   SELECT basis, m, 6, 'website_source', website_source, count(*) FROM attrs
    WHERE website_source IS NOT NULL GROUP BY basis, m, website_source
 ), ranked AS (
-  SELECT c.*,
-         count(*) FILTER (WHERE c.n < p.k) OVER w AS n_small,
-         count(*) OVER w AS n_cells,
-         row_number() OVER (PARTITION BY c.basis, c.m, c.dimension
-                            ORDER BY (c.n < p.k) DESC, c.n ASC, c.value) AS rk,
+  -- SEC FB-R5-SEC-DATA-01 replacement: cells ascending, before_n = sum of the smaller cells of the same dimension
+  SELECT c.*, p.k,
          max(c.n) FILTER (WHERE c.dimension = 'total') OVER (PARTITION BY c.basis, c.m) AS month_total,
-         p.k
+         count(*) FILTER (WHERE c.n < p.k) OVER (PARTITION BY c.basis, c.m, c.dimension) AS n_small,
+         coalesce(sum(c.n) OVER (PARTITION BY c.basis, c.m, c.dimension ORDER BY c.n, c.value
+                                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS before_n
     FROM cells c CROSS JOIN p
-  WINDOW w AS (PARTITION BY c.basis, c.m, c.dimension)
-), shown AS (
-  SELECT r.*,
-         -- primary: under k; secondary: the smallest cell at or above k when exactly one cell is under k
-         (r.n < r.k OR (r.n_small = 1 AND r.n_cells > 1 AND r.rk = 2)) AS suppressed
+), merged AS (
+  SELECT r.*, (r.dimension <> 'total' AND r.n_small > 0 AND (r.n < r.k OR r.before_n < r.k)) AS is_merged
     FROM ranked r
    WHERE r.month_total >= r.k OR r.dimension = 'total'
+), website_ok AS (
+  -- months where the channel cell direct:website is printed on its own (SEC R5-01 fix 3)
+  SELECT basis, m FROM merged WHERE dimension = 'channel' AND value = 'direct:website' AND NOT is_merged
+), kept AS (
+  SELECT mg.* FROM merged mg
+   WHERE mg.dimension <> 'website_source'
+      OR EXISTS (SELECT 1 FROM website_ok w WHERE w.basis = mg.basis AND w.m = mg.m)
+), shown AS (
+  SELECT basis, m, ord, dimension, value, n, (dimension = 'total' AND n < k) AS suppressed, false AS is_other
+    FROM kept WHERE NOT is_merged
+  UNION ALL
+  SELECT basis, m, ord, dimension, 'other_small', sum(n), false, true
+    FROM kept WHERE is_merged GROUP BY basis, m, ord, dimension
 )
 SELECT to_char(m, 'YYYY-MM') AS month,
        basis,
@@ -145,6 +187,6 @@ SELECT to_char(m, 'YYYY-MM') AS month,
        value,
        CASE WHEN suppressed THEN '<3' ELSE n::text END AS guests
   FROM shown
- ORDER BY m, basis, ord, (CASE WHEN suppressed THEN 0 ELSE n END) DESC, value;
+ ORDER BY m, ord, is_other, n DESC, value;
 
 ROLLBACK;
