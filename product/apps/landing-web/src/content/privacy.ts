@@ -52,6 +52,11 @@ export interface PrivacyCopy {
 }
 
 /**
+ * Version 2026-12-08 (FB-INV-014; SEC rounds/round-05/reviews/SEC-on-fb-inv-014-spec.md 2.3, 08/12): one new sentence
+ * C1 at the end of the Cookies section in all 5 languages – how visits are counted (daily totals only). EN/VI =
+ * SEC Appendix A/B verbatim; KO/ZH = CPY final 08/12 (rounds/round-05/reviews/CPY-on-fb-inv-014-copy.md 1); RU = CPY
+ * final with "идентифицировать вас", the variant SEC accepts without a re-read. Nothing else changed.
+ * CHAT_DETAILS_MIN_NOTICE_VERSION unchanged (CONST_ROWS ≥ 1 on production – rule below).
  * Version 2026-11-16 (SEC rounds/round-05/reviews/SEC-privacy-label-20261116.md, 16/11): the `2026-11-04` text
  * unchanged in all 5 languages, new label only because the shared layout changed the page bytes (JSON-LD, CSS hash).
  * Version 2026-11-04 (SEC rounds/round-04/reviews/SEC-on-lp-v2-main.md section 2): one version for en, vi, ko, zh, ru.
@@ -66,7 +71,7 @@ export interface PrivacyCopy {
  * - Before publishing a new label: a decision-log line recording SEC's approval of the new text must exist
  *   (GCHAT-03: text that drops Google Chat from the recipients lowers the level before it is published).
  */
-const VERSION = '2026-11-16';
+const VERSION = '2026-12-08';
 const { legal, contact, phone } = site;
 const email = contact.email;
 
@@ -147,6 +152,7 @@ const en: PrivacyCopy = {
       h: 'Cookies',
       p: [
         'This website sets no cookies and loads nothing from other companies. It remembers your language choice in your browser only.',
+        'To see how the website is used, we count page views and taps as daily totals only – without cookies, IP addresses or anything that identifies you.',
       ],
     },
     {
@@ -237,6 +243,7 @@ const vi: PrivacyCopy = {
       h: 'Cookie',
       p: [
         'Website này không đặt cookie và không tải gì từ công ty khác. Lựa chọn ngôn ngữ của bạn chỉ được nhớ trong trình duyệt của bạn.',
+        'Để biết website được xem thế nào, OTTIMO chỉ đếm tổng lượt xem và lượt bấm theo ngày – không dùng cookie, không lưu địa chỉ IP hay bất cứ thông tin nào nhận diện bạn.',
       ],
     },
     {
@@ -335,6 +342,7 @@ const ko: PrivacyCopy = {
       h: '쿠키',
       p: [
         '이 웹사이트는 쿠키를 설정하지 않으며, 다른 회사의 콘텐츠를 불러오지 않습니다. 선택하신 언어만 고객님의 브라우저에 기억됩니다.',
+        '웹사이트 이용 현황을 파악하기 위해 페이지 조회와 클릭을 일별 합계로만 집계합니다. 이때 쿠키, IP 주소, 고객님을 식별할 수 있는 어떠한 정보도 사용하지 않습니다.',
       ],
     },
     {
@@ -428,7 +436,10 @@ const zh: PrivacyCopy = {
     },
     {
       h: 'Cookie',
-      p: ['本网站不设置 Cookie，也不加载任何其他公司的内容。您选择的语言仅保存在您的浏览器中。'],
+      p: [
+        '本网站不设置 Cookie，也不加载任何其他公司的内容。您选择的语言仅保存在您的浏览器中。',
+        '为了解网站的使用情况，我们仅以每日总数的形式统计页面浏览量和点击次数，不使用 Cookie、IP 地址或任何可识别您身份的信息。',
+      ],
     },
     {
       h: '投诉',
@@ -524,6 +535,7 @@ const ru: PrivacyCopy = {
       h: 'Файлы cookie',
       p: [
         'Этот сайт не устанавливает файлы cookie и ничего не загружает с ресурсов других компаний. Выбранный вами язык запоминается только в вашем браузере.',
+        'Чтобы понимать, как используется сайт, мы считаем просмотры страниц и нажатия только в виде общих итогов за день — без файлов cookie, IP-адресов и каких-либо данных, позволяющих идентифицировать вас.',
       ],
     },
     {

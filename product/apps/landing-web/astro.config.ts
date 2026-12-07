@@ -9,6 +9,7 @@ import {
   BOOKING_FORM_RENDERED,
   PRIVACY_PAGE_PUBLISHED,
   PUBLIC_FORM_API_BASE,
+  VISIT_COUNTING,
 } from './src/lib/booking-request';
 import { DEFAULT_LANG, LANGS, SITE_URL, alternatesFor, langOfPath } from './src/lib/i18n';
 
@@ -62,6 +63,15 @@ export default defineConfig({
           new URL(
             PRIVACY_PAGE_PUBLISHED
               ? './src/components/PrivacyPage.astro'
+              : './src/components/NoBookingForm.astro',
+            import.meta.url,
+          ),
+        ),
+        // Visit counting (FB-INV-014): the module only exists in builds that publish the notice with its sentence.
+        '@track': fileURLToPath(
+          new URL(
+            VISIT_COUNTING
+              ? './src/components/Track.astro'
               : './src/components/NoBookingForm.astro',
             import.meta.url,
           ),

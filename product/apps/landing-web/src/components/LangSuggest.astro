@@ -25,7 +25,7 @@ const others = LANGS.filter((l) => l !== lang);
       aria-label={COPY[l].langSuggest.region}
     >
       <div class="wrap ls-row">
-        <a class="ls-link" href={pathFor(l, slug)} hreflang={l} data-set-lang={l}>
+        <a class="ls-link" href={pathFor(l, slug)} hreflang={l} data-set-lang={l} data-track="lang:suggest">
           {COPY[l].langSuggest.text}
         </a>
         <button type="button" class="ls-close" data-ls-close>

@@ -34,6 +34,11 @@ const opts = {
   indexable: !preview && name !== 'dist-booking-live' && process.env.LANDING_INDEXABLE === 'true',
   bookingRequest: preview || live,
   apiOrigin,
+  // FB-INV-014: the counting module ships with the privacy notice, never in the review build (VISIT_COUNTING)
+  counting: !preview && (live || site.features?.privacyPage === true),
+  allow: JSON.parse(
+    readFileSync(new URL('../src/lib/track-allowlist.json', import.meta.url), 'utf8'),
+  ),
 };
 const results = runAll(dist, opts);
 let failed = 0;

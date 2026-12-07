@@ -342,6 +342,7 @@ export const ko: Copy = {
     links: 'OTTIMO 링크',
     place: '달랏 · 베트남',
     privacy: '개인정보 처리 안내',
+    counting: '쿠키를 사용하지 않습니다. 방문 수는 일별 합계로만 집계됩니다.',
     operator: '운영사',
     taxCode: '세무 번호',
   },

@@ -16,8 +16,8 @@ const { t, home } = Astro.props;
 ---
 
 <nav class="stickybar" id="stickybar" aria-label={t.sticky.label} data-hidden="true">
-  <a class="sb sb-book" href={`${home}#book`}>{t.actions.requestToBook}</a>
-  <a class="sb sb-zalo" href={links.zalo}
+  <a class="sb sb-book" href={`${home}#book`} data-track="plan:sticky">{t.actions.requestToBook}</a>
+  <a class="sb sb-zalo" href={links.zalo} data-track="zalo:sticky"
     ><Icon name="chat" /><span
       >{t.actions.chatOnPrefix && <span class="sb-long">{t.actions.chatOnPrefix}</span>}Zalo{
         t.actions.chatOnSuffix && <span class="sb-long">{t.actions.chatOnSuffix}</span>

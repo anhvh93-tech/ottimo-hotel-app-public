@@ -2043,6 +2043,13 @@ legend.f-label:not(.sr) {
   gap: 0 var(--s5);
   justify-content: space-between;
 }
+/* FB-INV-014 counting line next to the notice link: same Cream small text, wraps on narrow phones (CPY 4). */
+.f-notice {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s4);
+}
 @media (min-width: 768px) {
   .f-grid {
     grid-template-columns: 1fr auto;

@@ -53,6 +53,15 @@ export const BOOKING_FORM_RENDERED = BOOKING_REQUEST_ENABLED || BOOKING_FORM_PRE
 /** The privacy notice pages ship with the form (SEC C-3 (a)) – or once site.json says SEC published them alone. */
 export const PRIVACY_PAGE_PUBLISHED = BOOKING_FORM_RENDERED || site.features.privacyPage;
 
+/**
+ * Anonymous visit counting C+ (FB-INV-014, DATA-spec E1, SEC FB-R3-SEC-DATA-03): the counting module, the
+ * `data-track` attributes and the footer line `footer.counting` ship exactly in the builds that publish the privacy
+ * notice – the notice carries the counting sentence (content/privacy.ts), so a page never counts without it. Never in
+ * the booking-form review build (DATA-spec A5.2). The server switch is OPS's LANDING_EVENTS (Caddyfile.landing,
+ * default off: 204 and nothing logged), turned on only after the new notice label is published (DATA-spec C3).
+ */
+export const VISIT_COUNTING = PRIVACY_PAGE_PUBLISHED && !BOOKING_FORM_PREVIEW;
+
 /** Public API paths the form may call (the landing Caddy proxies exactly these – ADR-014 1.4). */
 export const BOOKING_REQUEST_PATH_PREFIX = '/v1/public/';
 

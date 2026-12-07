@@ -66,6 +66,7 @@ const mobileNav = [
                     hreflang={l}
                     lang={HTML_LANG[l]}
                     data-set-lang={l}
+                    data-track="lang:header"
                     aria-current={l === t.lang ? 'page' : undefined}
                   >
                     <LangIcon name="check" class="lp-ck" />
@@ -77,12 +78,18 @@ const mobileNav = [
           </ul>
         </div>
       </details>
-      <a class="h-zalo" href={links.zalo}><Icon name="chat" />{t.actions.chatOnZalo}</a>
-      <a class="btn btn-ghost btn-sm only-d" href={`${home}#book`}>{t.actions.requestToBook}</a>
+      <a class="h-zalo" href={links.zalo} data-track="zalo:header"><Icon name="chat" />{t.actions.chatOnZalo}</a>
+      <a class="btn btn-ghost btn-sm only-d" href={`${home}#book`} data-track="plan:header"
+        >{t.actions.requestToBook}</a
+      >
       <details class="menu">
         <summary aria-label={t.nav.menu}><Icon name="menu" /></summary>
         <nav class="menu-panel" aria-label={t.nav.mobileLabel}>
-          {mobileNav.map(([hash, label]) => <a href={`${home}${hash}`}>{label}</a>)}
+          {
+            mobileNav.map(([hash, label]) => (
+              <a href={`${home}${hash}`} data-track={hash === '#book' ? 'plan:menu' : undefined}>{label}</a>
+            ))
+          }
         </nav>
       </details>
     </div>
