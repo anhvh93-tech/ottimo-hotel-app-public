@@ -456,7 +456,8 @@ Chỉ làm trên **production**. Staging luôn để `LANDING_EVENTS=off`: khôn
 **Điều kiện trước** (checklist SEC mục 5):
 - SEC đã đọc diff của FE-LP + OPS.
 - INV OK staging (landing build mới, `LANDING_EVENTS=off`) và INV OK production.
-- Decision-log có dòng "SEC duyệt chữ nhãn `2026-12-<dd>`".
+- Decision-log có dòng SEC duyệt chữ cho nhãn `2026-12-08` (SEC review FE-LP #207, 08/12).
+- Thứ tự gộp (SEC FB-R5-SEC-FELP-01): PR route `/e/` của OPS gộp trước hoặc cùng lúc với #207. Không gắn tag `landing-v*` khi `Caddyfile.landing` trên `main` chưa có route `/e/` khớp regex sinh ra.
 - Bundle `infra/` của production đã làm mới, theo khuôn 12.3 bước 1. Bundle mới phải có:
   - `Caddyfile.landing`, thư mục `landing-events/`;
   - `bin/landing-events*.sh`, `deploy-landing.sh`, `backup.sh`;
@@ -468,11 +469,15 @@ Chỉ làm trên **production**. Staging luôn để `LANDING_EVENTS=off`: khôn
 1. **Deploy với `off`.**
    - Lệnh: `cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/deploy-landing.sh <tag> --digest sha256:<…>`.
    - Đây là lần đầu container gắn volume `landing-events`, nên compose dựng lại container.
+   - Máy chặn (SEC FB-R5-SEC-FELP-01): image có module đếm (tệp JS chứa `/e/1/`) thì `deploy-landing.sh` kiểm `Caddyfile.landing` **đang mount** (`infra/caddy/` của bundle) trước khi đổi image:
+     - có route `/e/1/` và mọi regex `^/e/1/…$` trùng regex sinh từ `landing-events/track-allowlist.json` (bằng `regex.jq`, bản jq của `track-regex.mjs`, vì máy chủ không có node);
+     - có hai snippet `landing_events_on/off`, dòng `import` theo `LANDING_EVENTS`, đúng một `log_name events`.
+     - Sai thì từ chối deploy, kể cả `--rollback` và `--check-only`. Nghĩa là bundle `infra/` phải được làm mới **trước** khi deploy image có module đếm.
    - Từ lúc này tới hết bước 2, form không nhận yêu cầu vì máy chủ chưa có nhãn mới. Trang tự chuyển sang khối Zalo/gọi, như lượt 16/11.
 2. **Đăng nhãn thông báo mới.**
-   - Lệnh: `cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/publish-privacy-notice.sh --landing-tag "$(cat /opt/ottimo-prod/state/landing_tag)" --version <nhãn mới> --property DLT --operator <mã>`.
+   - Lệnh: `cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/publish-privacy-notice.sh --landing-tag "$(cat /opt/ottimo-prod/state/landing_tag)" --version 2026-12-08 --property DLT --operator <mã>`.
    - Chạy thử trước, rồi chạy lại với `--apply`.
-   - Nhãn mới phải supersede `2026-11-16` cho đủ 5 ngôn ngữ.
+   - Nhãn `2026-12-08` phải supersede `2026-11-16` cho đủ 5 ngôn ngữ. Kết quả `--apply` phải có `OK: version 2026-12-08 published (en vi ko zh ru)`.
 3. **Kiểm trước khi bật (không đổi gì).**
    - Lệnh: `cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/landing-events.sh on --property DLT --check-only`.
    - Lệnh từ chối nếu một trong các điều sau sai:

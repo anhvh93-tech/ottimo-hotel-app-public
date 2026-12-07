@@ -64,14 +64,13 @@ describe('track-allowlist.json – single source (DATA-spec A2/A3, SEC FB-04 (e)
   // vitest runs in apps/landing-web (jsdom: import.meta.url is not a file URL)
   const caddyfile = resolve(process.cwd(), '../../infra/caddy/Caddyfile.landing');
   const caddy = existsSync(caddyfile) ? readFileSync(caddyfile, 'utf8') : '';
-  // OPS adds the /e/ route (DATA-spec E2 task 1); from then on this compares character for character. OPS runs the
-  // same check in infra/ci/check-caddy-landing.sh (`node scripts/track-regex.mjs --check …`).
-  it.skipIf(caddyTrackRegexes(caddy).length === 0)(
-    'Caddyfile.landing regex = generated regex',
-    () => {
-      expect(checkCaddyfile(caddy, trackRegex(allow))).toEqual([]);
-    },
-  );
+  // The /e/ route is in Caddyfile.landing (OPS, DATA-spec E2 task 1): never skipped – a missing or differing route
+  // fails here (SEC FB-R5-SEC-FELP-01). OPS runs the same check in infra/ci/check-caddy-landing.sh
+  // (`node scripts/track-regex.mjs --check …`) and deploy-landing.sh checks the Caddyfile mounted on the server.
+  it('Caddyfile.landing has the route regex, equal to the generated regex', () => {
+    expect(caddyTrackRegexes(caddy).length).toBeGreaterThan(0);
+    expect(checkCaddyfile(caddy, trackRegex(allow))).toEqual([]);
+  });
   it('--check finds a differing or missing regex', () => {
     expect(checkCaddyfile('path_regexp event `' + SPEC_REGEX + '`', SPEC_REGEX)).toEqual([]);
     expect(

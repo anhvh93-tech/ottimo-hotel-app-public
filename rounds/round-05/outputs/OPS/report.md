@@ -884,7 +884,9 @@ Chỉ làm trong repo. Không vào máy chủ, không deploy.
 - `deploy-landing.sh`:
   - giá trị `LANDING_EVENTS` lạ → FAIL;
   - đang `on` mà `--rollback` → FAIL (phải `off` trước);
-  - đang `on` mà image mới thiếu câu đếm hoặc dòng chân trang → FAIL.
+  - đang `on` mà image mới thiếu câu đếm hoặc dòng chân trang → FAIL;
+  - (SEC FB-R5-SEC-FELP-01) image có module đếm (JS chứa `/e/1/`) mà `Caddyfile.landing` đang mount không có route `/e/1/` khớp allowlist, hoặc thiếu dây công tắc (2 snippet, `import`, đúng một `log_name events` – FELP-S3) → FAIL, kể cả `--rollback` / `--check-only`. Máy chủ không có node nên dùng `regex.jq`; CI chứng minh `regex.jq` = `track-regex.mjs`.
+- `apps/landing-web/src/scripts/track.test.ts` (FELP-01): `it.skipIf(...)` → `it(...)`, test đòi Caddyfile có route và trùng regex sinh ra.
 - `backup.sh`: thêm `landing-daily-<stamp>.tar.age` (CSV tổng); log thô không vào sao lưu.
 - `bin/guest-demographics.sh` (SEC R5-02):
   - kiểm tham số bằng regex, tối đa 24 tháng, một `basis`;
@@ -902,6 +904,8 @@ Chỉ làm trong repo. Không vào máy chủ, không deploy.
 - `test/landing-events-daily.test.sh`: 22/22, chạy trên macOS và Ubuntu 24.04 (jq 1.7).
 - `test/landing-events-switch.test.sh`: 18/18.
 - `test/guest-demographics.test.sh`: **30/30 trên DB dev thật**. Cách dựng: image postgres của production, roles `infra/postgres/init`, 75 migration, dữ liệu giả. SQL dùng bản DATA mới trên `main` (7ff88b32: gộp `other_small`, nhóm tuổi chỉ khi P05, loại < 16 tuổi, `basis`).
+- `test/deploy-landing-route.test.sh` (mới): 10/10 – route đủ → qua; thiếu route, regex khác, thiếu tệp, 2 `log_name events`, thiếu `import`, `--rollback` sang image đếm khi thiếu route → từ chối; image không đếm → qua; `on` + `--rollback`, `LANDING_EVENTS=yes` → từ chối.
+- `track.test.ts` 76/76 (vitest), eslint + prettier sạch.
 - `deploy-landing-privacy.test.sh` 28/28, `rollback.test.sh` 38/38, `backup-privacy-log.test.sh` 6/6 (thêm ca 5), `backup-schedule.test.sh` 16/16, `check-compose.sh` OK, shellcheck `-S warning` sạch.
 
 ### 23.3 Giả định
@@ -914,5 +918,6 @@ Chỉ làm trong repo. Không vào máy chủ, không deploy.
 - `landing-events-weekly` (B3, E2 việc 5) và đếm `website_booking_request` theo ngày (E2 việc 6): chưa có trong gói này.
 - Kiểm "không có log thô > 7 ngày" trong `ops-check.sh` (AC5): chưa làm. Hiện chỉ dựa vào `roll_keep_for` và việc xóa sau khi cộng.
 - Cờ `dominant_pv` (SEC S1) chưa làm, chờ DATA nhận.
-- CI: 3 test mới (`landing-events-daily`, `landing-events-switch`, `guest-demographics`) **chưa có bước trong `ci.yml`**, vì sửa CI cần INV OK. Phần Caddy + aggregate.jq chạy trong `check-caddy-landing.sh`, bước CI này đã có sẵn.
+- CI: 4 test mới (`landing-events-daily`, `landing-events-switch`, `guest-demographics`, `deploy-landing-route`) **chưa có bước trong `ci.yml`**, vì sửa CI cần INV OK. Phần Caddy + aggregate.jq chạy trong `check-caddy-landing.sh`, bước CI này đã có sẵn.
 - SEC ghim SHA của SQL + wrapper trước lần chạy production đầu tiên.
+- Runbook 12.4 dùng nhãn `2026-12-08` (SEC duyệt 08/12). ORC giữ thứ tự gộp: PR OPS trước hoặc cùng #207, không tag `landing-v*` trước khi route chạy thật.

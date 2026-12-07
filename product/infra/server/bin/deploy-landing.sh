@@ -256,6 +256,43 @@ events_check() {
   log "events: counting is on – $tag carries the counting sentence and footer line"
 }
 events_check || exit 1
+
+# FB-INV-014 (SEC FB-R5-SEC-FELP-01): an image that ships the counting module (a JS file holding "/e/1/" – the test of
+# FE-LP's dist-checks isTrackModule) may only go live when the Caddyfile.landing MOUNTED on this server
+# (infra/caddy/Caddyfile.landing of the bundle, docker-compose.prod.yml) has the /e/ route; else the browsers' POST
+# /e/1/… would reach the main access log (IP /24, exact time, full path) – and before the notice is published. Runs on
+# every deploy, --rollback and --check-only included, whatever LANDING_EVENTS says (off also needs the route: 204, not
+# logged). The server has no node: regex.jq – the jq twin of track-regex.mjs, proved equal to it by
+# infra/ci/check-caddy-landing.sh – rebuilds the regex from the bundle's allowlist copy; same rule as
+# `track-regex.mjs --check`: at least one ^/e/1/…$ regex in the file and every one equal. Plus the wiring: both
+# snippets, the import by LANDING_EVENTS, `log_name events` exactly once (SEC FELP-S3: the full routing is tested in CI).
+route_check() {
+  local cf="$OTTIMO_HOME/infra/caddy/Caddyfile.landing" le="$here/../landing-events" n want found r
+  local re='\^/e/1/[^[:space:]"`'"'"']+\$'
+  # shellcheck disable=SC2016
+  n=$(docker run --rm --pull never --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 65534 \
+    --entrypoint sh "$ref" -c 'find /srv/landing -type f -name "*.js" -exec grep -lF "/e/1/" {} + 2>/dev/null | wc -l' 2>/dev/null) \
+    || { log "FAIL: cannot read the JS files of $ref"; return 1; }
+  n=${n//[[:space:]]/}
+  if [ "${n:-0}" = 0 ]; then log "events route: $tag has no counting module – the /e/ route is not required"; return 0; fi
+  [ -r "$cf" ] || { log "FAIL: $tag ships the counting module but $cf is missing – nothing switched"; return 1; }
+  want=$(jq -r -f "$le/regex.jq" "$le/track-allowlist.json" 2>/dev/null) || want=""
+  [ -n "$want" ] || { log "FAIL: cannot build the /e/ regex from $le (regex.jq, track-allowlist.json) – refresh the infra bundle, nothing switched"; return 1; }
+  found=$(grep -oE "$re" "$cf" || true)
+  if [ -z "$found" ]; then
+    log "FAIL: $tag ships the counting module but the mounted Caddyfile.landing has no /e/1/ route – refresh the infra bundle first (README 12.4), nothing switched"
+    return 1
+  fi
+  while IFS= read -r r; do
+    [ "$r" = "$want" ] || { log "FAIL: the /e/1/ route regex of the mounted Caddyfile.landing differs from the allowlist (landing-events/track-allowlist.json) – nothing switched"; return 1; }
+  done <<<"$found"
+  grep -qE '^\(landing_events_on\)' "$cf" && grep -qE '^\(landing_events_off\)' "$cf" \
+    && grep -qF 'import landing_events_{$LANDING_EVENTS:off}' "$cf" \
+    && [ "$(grep -cE '^[[:space:]]*log_name events[[:space:]]*$' "$cf")" -eq 1 ] \
+    || { log "FAIL: the mounted Caddyfile.landing lacks the events switch wiring (landing_events_on/off, import, one log_name events) – nothing switched"; return 1; }
+  log "events route: $tag ships the counting module; the mounted Caddyfile.landing has the /e/1/ route = allowlist"
+}
+route_check || exit 1
 if [ "$check_only" -eq 1 ]; then log "CHECK ONLY: $tag passes the config, digest and privacy checks – nothing switched or recorded"; exit 0; fi
 
 restore() {
