@@ -978,6 +978,17 @@ export function checkTracking({ html, files }, { counting = false, allow }) {
       const gz = gzipSync(readFileSync(f)).length;
       if (gz > TRACK_MODULE_GZ)
         problems.push(`${path.basename(f)}: ${gz} B gzip > ${TRACK_MODULE_GZ}`);
+      // SEC FB-R5-SEC-FELP-S2: checkThirdParty exempts this whole file from the sendBeacon / fetch( ban, so the
+      // exemption must stay this small – exactly one sendBeacon(, at most one fetch(, no absolute or protocol-relative
+      // URL string (a bundler merging other code into this chunk would show up here).
+      const src = readFileSync(f, 'utf8');
+      const count = (needle) => src.split(needle).length - 1;
+      if (count('sendBeacon(') !== 1)
+        problems.push(`${path.basename(f)}: ${count('sendBeacon(')} sendBeacon( calls (want 1)`);
+      if (count('fetch(') > 1)
+        problems.push(`${path.basename(f)}: ${count('fetch(')} fetch( calls (want ≤ 1)`);
+      if (/[`'"](https?:)?\/\//.test(src))
+        problems.push(`${path.basename(f)}: absolute or protocol-relative URL string`);
     }
   } else if (modules.length) {
     problems.push(

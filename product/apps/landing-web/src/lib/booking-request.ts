@@ -54,10 +54,11 @@ export const BOOKING_FORM_RENDERED = BOOKING_REQUEST_ENABLED || BOOKING_FORM_PRE
 export const PRIVACY_PAGE_PUBLISHED = BOOKING_FORM_RENDERED || site.features.privacyPage;
 
 /**
- * Anonymous visit counting C+ (FB-INV-014, DATA-spec E1, SEC FB-R3-SEC-DATA-03): the counting module, the
- * `data-track` attributes and the footer line `footer.counting` ship exactly in the builds that publish the privacy
- * notice – the notice carries the counting sentence (content/privacy.ts), so a page never counts without it. Never in
- * the booking-form review build (DATA-spec A5.2). The server switch is OPS's LANDING_EVENTS (Caddyfile.landing,
+ * Anonymous visit counting C+ (FB-INV-014, DATA-spec E1, SEC FB-R3-SEC-DATA-03): the counting module and the footer
+ * line `footer.counting` ship exactly in the builds that publish the privacy notice – the notice carries the counting
+ * sentence (content/privacy.ts), so a page never counts without it. Never in the booking-form review build (DATA-spec
+ * A5.2). The `data-track` / `data-track-page` attributes are rendered in every build: without the module they do
+ * nothing, and checkTracking still checks them against the allowlist (SEC FB-R5-SEC-FELP-S1). The server switch is OPS's LANDING_EVENTS (Caddyfile.landing,
  * default off: 204 and nothing logged), turned on only after the new notice label is published (DATA-spec C3).
  */
 export const VISIT_COUNTING = PRIVACY_PAGE_PUBLISHED && !BOOKING_FORM_PREVIEW;
