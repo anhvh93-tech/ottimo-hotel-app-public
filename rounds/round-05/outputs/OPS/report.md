@@ -868,8 +868,8 @@ Chỉ làm trong repo. Không vào máy chủ, không deploy.
   - Logger `events` ghi tệp `/data/events/events.log` `0600`, theo đúng mẫu SEC 3a: xóa IP/cổng/header/TLS/duration/resp_headers/user_id, cắt query, `ts` tới giờ, xoay `24h` / `168h` / `10MiB` / `10`.
 - `docker-compose.prod.yml`: thêm biến `LANDING_EVENTS`, volume `landing-events` gắn vào `/data/events` (container vẫn `read_only`). `Dockerfile.landing` tạo `/data/events` `0700` cho uid 10001. `env*.example`: `LANDING_EVENTS=off`.
 - `infra/server/landing-events/`:
-  - `track-allowlist.json`: bản chép theo đặc tả A3;
-  - `regex.jq`: quy tắc sinh regex chuẩn;
+  - `track-allowlist.json`: bản chép từng byte của nguồn duy nhất FE-LP `apps/landing-web/src/lib/track-allowlist.json` (PR #207). Máy chủ chỉ nhận bundle `infra/`, nên cần bản chép;
+  - `regex.jq`: bản jq của `track-regex.mjs` (FE-LP), dùng khi không có node;
   - `aggregate.jq`: luật cộng B1.
 - `bin/landing-events-daily.sh` + `systemd/ottimo-landing-events@.{service,timer}` (00:15 giờ VN), theo B1/B2:
   - chỉ chạy trên production khi đang `on`;
@@ -897,7 +897,7 @@ Chỉ làm trong repo. Không vào máy chủ, không deploy.
 
 ### 23.2 Kiểm đã chạy (máy OPS, Docker)
 - `check-caddy-landing.sh`:
-  - **126 ok, 0 FAIL** trên ảnh caddy đang ghim;
+  - **128 ok, 0 FAIL** trên ảnh caddy đang ghim, sau khi gộp nhánh FE-LP `r5-fb-inv-014-fe-lp`. Gồm `node track-regex.mjs --check Caddyfile.landing`, JSON FE = bản infra (cmp), `regex.jq` = đầu ra node = `path_regexp`;
   - **18 FAIL** khi chạy trên `Caddyfile.landing` của `main`, nghĩa là kiểm có tác dụng.
 - `test/landing-events-daily.test.sh`: 22/22, chạy trên macOS và Ubuntu 24.04 (jq 1.7).
 - `test/landing-events-switch.test.sh`: 18/18.
@@ -905,11 +905,7 @@ Chỉ làm trong repo. Không vào máy chủ, không deploy.
 - `deploy-landing-privacy.test.sh` 28/28, `rollback.test.sh` 38/38, `backup-privacy-log.test.sh` 6/6 (thêm ca 5), `backup-schedule.test.sh` 16/16, `check-compose.sh` OK, shellcheck `-S warning` sạch.
 
 ### 23.3 Giả định
-- [GIẢ ĐỊNH] Đường dẫn JSON của FE-LP là `product/apps/landing-web/src/lib/track-allowlist.json` (đặc tả A2). Bản infra phải trùng từng byte. Regex chuẩn là đầu ra của `regex.jq`:
-  - thứ tự event theo khóa JSON;
-  - vị trí theo lần xuất hiện đầu;
-  - không nén `q[1-9]`.
-  - Khác chữ với ví dụ A2 nhưng tương đương. `track-regex.mjs` của FE-LP phải in đúng chuỗi này.
+- Regex của route lấy đúng từ `node apps/landing-web/scripts/track-regex.mjs` (FE-LP, PR #207): khóa `events`, rồi danh sách `positions`, nén `q[1-9]|q1[0-2]`. Script cộng ngày chỉ đọc khóa `events` (cặp hợp lệ); `positions` chỉ dùng để sinh regex.
 - [GIẢ ĐỊNH] CSV tổng nằm ở `state/landing-events/` trên máy chủ, không ở thư mục `daily/` trong volume như đặc tả B2. Lý do: deploy user ghi và sao lưu được trực tiếp, còn volume là của uid 10001. Log thô vẫn ở volume.
 - [GIẢ ĐỊNH] Trình duyệt gửi `Content-Length: 0` cho `sendBeacon`/`fetch` POST không thân qua HTTP/1.1. Qua HTTP/2 không bắt buộc. QA E2E xác nhận.
 - [GIẢ ĐỊNH] `spike` khi trung vị 7 ngày = 0: mọi tổng > 0 đều gắn cờ.

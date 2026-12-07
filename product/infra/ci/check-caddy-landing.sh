@@ -25,8 +25,8 @@
 # and with LANDING_PUBLIC_API unset (the default): form-token, price-estimate and monthly-rates → 404.
 # FB-INV-014 counting /e/1/… (DATA spec A–B; SEC SEC-on-web-analytics.md 3a + cards 01/02/05–08, SEC-on-fb-inv-014-spec.md
 # 5 rows 1, 2, 5–9, card R5-06), the "on" container with LANDING_EVENTS=on, the "off" one without it:
-#   - path_regexp = regex.jq(infra/server/landing-events/track-allowlist.json); FE-LP's JSON = the infra copy and FE-LP's
-#     track-regex.mjs prints the same text (both once on the branch)
+#   - FE-LP's track-regex.mjs --check accepts the Caddyfile; FE-LP's JSON = the infra copy; regex.jq(infra copy) =
+#     node output = path_regexp, character by character
 #   - valid POST (with/without same-origin Origin / Sec-Fetch-Site) → 204, no body, no-store, security headers, no
 #     Set-Cookie; Sec-GPC: 1 → 204 not logged; query, bare "?", %2F, %70, dot segment, trailing slash, upper case, other
 #     version, value or pair outside the list, cross-site, foreign Origin, GET/HEAD/PUT/OPTIONS, a body, chunked → 404,
@@ -247,23 +247,25 @@ out=$(req "$port_off" GET /v1/public/properties/dlt/monthly-rates)
 #    SEC-on-fb-inv-014-spec.md 5 rows 1, 2, 5–9 + card R5-06). "$net-on" runs LANDING_EVENTS=on, "$net-off" without
 #    the variable (default off). ──
 le_dir="$here/../server/landing-events"
-# 1. one allowlist, one regex (SEC FB-R3-SEC-DATA-04 (e), A2): the path_regexp of Caddyfile.landing = regex.jq on the
-#    infra copy of the allowlist; FE-LP's file (apps/landing-web/src/lib/track-allowlist.json) must be the same bytes,
-#    and FE-LP's generator (scripts/track-regex.mjs) must print the same text, once they are on this branch.
-want_re=$(jq -r -f "$le_dir/regex.jq" "$le_dir/track-allowlist.json")
-have_re=$(sed -n 's/^[[:space:]]*path_regexp \(\^\/e\/.*\)$/\1/p' "$caddyfile")
-[ -n "$want_re" ] && [ "$have_re" = "$want_re" ] && ok "events regex in the Caddyfile = regex.jq(track-allowlist.json)" \
-  || bad "events regex in the Caddyfile differs from regex.jq(track-allowlist.json)"
+# 1. one allowlist, one regex (SEC FB-R3-SEC-DATA-04 (e), A2). FE-LP's apps/landing-web/src/lib/track-allowlist.json is
+#    THE source; its generator scripts/track-regex.mjs --check must accept the Caddyfile (DATA spec E2 task 3). The
+#    server keeps a byte-identical copy (infra/server/landing-events/) because only infra/ is shipped there, and
+#    regex.jq (the jq twin of the generator, used without node) must print the same text from that copy.
 fe_json="$here/../../apps/landing-web/src/lib/track-allowlist.json"
 fe_gen="$here/../../apps/landing-web/scripts/track-regex.mjs"
-if [ -f "$fe_json" ]; then
-  cmp -s "$fe_json" "$le_dir/track-allowlist.json" && ok "FE-LP track-allowlist.json = infra copy (landing-events/track-allowlist.json)" \
-    || bad "FE-LP track-allowlist.json differs from infra/server/landing-events/track-allowlist.json – change both in one PR"
-else echo "note FE-LP track-allowlist.json not on this branch yet – infra copy used"; fi
-if [ -f "$fe_gen" ] && command -v node >/dev/null; then
-  fe_re=$(node "$fe_gen" 2>/dev/null | tr -d '\r' | sed -n '/^\^\/e\//p' | head -n 1)
-  [ "$fe_re" = "$want_re" ] && ok "FE-LP track-regex.mjs prints the same regex" || bad "FE-LP track-regex.mjs prints another regex: ${fe_re:0:80}"
-elif [ -f "$fe_gen" ]; then bad "node missing: cannot compare FE-LP track-regex.mjs"; fi
+cmp -s "$fe_json" "$le_dir/track-allowlist.json" && ok "FE-LP track-allowlist.json = infra copy (landing-events/track-allowlist.json)" \
+  || bad "FE-LP track-allowlist.json differs from (or lacks) infra/server/landing-events/track-allowlist.json – change both in one PR"
+fe_re=""
+if command -v node >/dev/null; then
+  node "$fe_gen" --check "$caddyfile" >/dev/null 2>&1 && ok "track-regex.mjs --check Caddyfile.landing" \
+    || bad "track-regex.mjs --check Caddyfile.landing failed: paste the output of node apps/landing-web/scripts/track-regex.mjs"
+  fe_re=$(node "$fe_gen" 2>/dev/null | tr -d '\r')
+else bad "node missing: cannot run apps/landing-web/scripts/track-regex.mjs"; fi
+want_re=$(jq -r -f "$le_dir/regex.jq" "$le_dir/track-allowlist.json")
+have_re=$(sed -n 's/^[[:space:]]*path_regexp \(\^\/e\/.*\)$/\1/p' "$caddyfile")
+[ -n "$want_re" ] && [ "$have_re" = "$want_re" ] && [ "$fe_re" = "$want_re" ] \
+  && ok "regex.jq(infra copy) = track-regex.mjs = path_regexp of the Caddyfile" \
+  || bad "regex.jq(infra copy), track-regex.mjs and the Caddyfile path_regexp are not the same text"
 
 ev() { # port path [curl args…] → "<code> <body>"
   local p="$1" path="$2"; shift 2

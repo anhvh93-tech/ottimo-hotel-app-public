@@ -146,7 +146,7 @@
 	}
 	@event {
 		method POST
-		path_regexp ^/e/1/(pv|sec|plan|room|gallery|zalo|call|whatsapp|telegram|viber|email|facebook|map|addr|lang|faq|form_start)/(home|privacy|notfound|why|rooms|amenities|location|book|faq|contact|hero|header|menu|sticky|standard-studio-city-view|standard-studio-garden-view|premium-one-bedroom-1|signature-two-bedrooms|footer|suggest|q1|q2|q3|q4|q5|q6|q7|q8|q9|q10|q11|q12)/(en|vi|ko|zh|ru)/(google|facebook|zalo|instagram|qr|other|direct|self)/(m|d)$
+		path_regexp ^/e/1/(pv|sec|plan|room|gallery|zalo|call|whatsapp|telegram|viber|email|facebook|map|addr|lang|faq|form_start)/(home|privacy|notfound|why|rooms|amenities|location|book|faq|contact|hero|header|menu|sticky|footer|suggest|standard-studio-city-view|standard-studio-garden-view|premium-one-bedroom-1|signature-two-bedrooms|q[1-9]|q1[0-2])/(en|vi|ko|zh|ru)/(google|facebook|zalo|instagram|qr|other|direct|self)/(m|d)$
 		expression `{http.request.orig_uri}.matches('^/e/1(/[a-z0-9_-]{1,40}){5}$') && {http.request.header.Content-Length} in ['', '0'] && ({http.request.header.Content-Length} == '0' || !{http.request.proto}.startsWith('HTTP/1')) && {http.request.header.Sec-Fetch-Site} in ['', 'same-origin'] && {http.request.header.Origin} in ['', 'https://{$LANDING_HOST}']`
 	}
 	handle @event {
