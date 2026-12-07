@@ -235,6 +235,27 @@ privacy_check() { # 0 = pass, 1 = refuse. Reads the new image offline: no networ
   return 0
 }
 privacy_check || exit 1
+
+# FB-INV-014 (SEC FB-R5-SEC-DATA-05): LANDING_EVENTS is on|off only (another value stops Caddy). While counting is on,
+# a landing rollback must switch it off FIRST (landing-events.sh off), and a new image must still carry the counting
+# sentence (en, vi privacy pages) and the footer line (en home page) – the notice may never lag behind the counting.
+events_check() {
+  local le pages
+  le=$(envval LANDING_EVENTS)
+  case "${le:-off}" in on|off) ;; *) log "FAIL: LANDING_EVENTS='$le' in .env – only on or off (Caddy would not start); fix with landing-events.sh off"; return 1 ;; esac
+  [ "$le" = on ] || return 0
+  if [ "$rollback" -eq 1 ]; then log "FAIL: counting is on – run landing-events.sh off first, then roll back (README 12.4 rollback)"; return 1; fi
+  # shellcheck disable=SC2016
+  pages=$(docker run --rm --pull never --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 65534 \
+    --entrypoint sh "$ref" -c 'cat /srv/landing/index.html /srv/landing/privacy/index.html /srv/landing/vi/privacy/index.html' 2>/dev/null) \
+    || { log "FAIL: counting is on and $tag lacks a home or privacy page (en, vi)"; return 1; }
+  grep -qF 'No cookies. Visits are counted as daily totals only.' <<<"$pages" \
+    && grep -qF 'we count page views and taps as daily totals only' <<<"$pages" \
+    && grep -qF 'OTTIMO chỉ đếm tổng lượt xem và lượt bấm theo ngày' <<<"$pages" \
+    || { log "FAIL: counting is on but $tag lacks the counting sentence (en/vi notice) or the footer line – run landing-events.sh off first"; return 1; }
+  log "events: counting is on – $tag carries the counting sentence and footer line"
+}
+events_check || exit 1
 if [ "$check_only" -eq 1 ]; then log "CHECK ONLY: $tag passes the config, digest and privacy checks – nothing switched or recorded"; exit 0; fi
 
 restore() {

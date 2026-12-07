@@ -140,7 +140,7 @@ while IFS= read -r f; do
   [[ "$f" =~ ^events-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}\.log(\.gz)?$ ]] || continue
   dc --profile landing exec -T landing rm -f -- "$events_dir/$f" || die "cannot remove rolled file $f"
   removed=$((removed + 1))
-done < <(jq -r --rawfile done "$done_f" '($done | split("\n") | map(select(. != ""))) as $ok
+done < <(jq -r --rawfile donelist "$done_f" '($donelist | split("\n") | map(select(. != ""))) as $ok
   | .files | to_entries[] | select(.key != "events.log")
   | select((.value | keys) as $k | ($k | length) > 0 and all($k[]; . as $x | $ok | index([$x]) != null)) | .key' "$tmp/agg.json")
 

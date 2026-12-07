@@ -854,3 +854,69 @@ Desk gián đoạn: container mới khởi động 08:51:59 (worker) → 08:52:1
 
 ### 22.4 Thay đổi trên máy chủ
 Chỉ có: một lượt sao lưu thủ công và một lần deploy qua Release (`deploy-from-ci.sh`). Còn lại là đọc: `SQLRO`, `docker inspect`, `docker logs`, `journalctl`, `cat` tệp trạng thái, `ops-check` (chạy tay; tệp trạng thái của nó cập nhật như mọi lượt). Staging không đổi (`sha-b250cd377e74`). Trên Mac: artifact digest chỉ nằm trong thư mục tạm của phiên, ngoài repo. Không commit (theo giao việc, ORC commit).
+
+## 23. FB-INV-014 – Sản xuất phía máy chủ: đo truy cập C+ và wrapper nhân khẩu học (08/12, nhánh `r5-fb-inv-014-ops`)
+
+Chỉ làm trong repo. Không vào máy chủ, không deploy.
+
+### 23.1 Đã làm
+- `Caddyfile.landing`:
+  - Thêm `LANDING_EVENTS` (mặc định `off`), chọn snippet `landing_events_on` / `landing_events_off`.
+  - Site chính có `log main` (bộ lọc cũ, dùng chung thân với `access_log`) và `log_name main` đặt trước mọi route.
+  - Route `/e/1/…` hợp lệ khi: `POST`; regex neo hai đầu sinh từ `track-allowlist.json`; URI thô đúng `/e/1` + 5 đoạn `[a-z0-9_-]` (không query, không `?` trơn, không `%`, không đoạn chấm – SEC R5-06); `Content-Length` 0 (HTTP/1.x bắt buộc có, nên chunked bị từ chối); `Sec-Fetch-Site` / `Origin` cùng origin.
+  - Tín hiệu hợp lệ: 204 `no-store`, ghi logger `events`. Có `Sec-GPC: 1` thì 204, không ghi. Mọi thứ khác: 404, không ghi.
+  - Logger `events` ghi tệp `/data/events/events.log` `0600`, theo đúng mẫu SEC 3a: xóa IP/cổng/header/TLS/duration/resp_headers/user_id, cắt query, `ts` tới giờ, xoay `24h` / `168h` / `10MiB` / `10`.
+- `docker-compose.prod.yml`: thêm biến `LANDING_EVENTS`, volume `landing-events` gắn vào `/data/events` (container vẫn `read_only`). `Dockerfile.landing` tạo `/data/events` `0700` cho uid 10001. `env*.example`: `LANDING_EVENTS=off`.
+- `infra/server/landing-events/`:
+  - `track-allowlist.json`: bản chép theo đặc tả A3;
+  - `regex.jq`: quy tắc sinh regex chuẩn;
+  - `aggregate.jq`: luật cộng B1.
+- `bin/landing-events-daily.sh` + `systemd/ottimo-landing-events@.{service,timer}` (00:15 giờ VN), theo B1/B2:
+  - chỉ chạy trên production khi đang `on`;
+  - đổi `ts` UTC sang ngày VN;
+  - CSV 7 cột, ghi đè theo ngày, đọc lại để kiểm tổng;
+  - cờ `spike` / `baseline_short` / `dominant` (khác `pv`, ≥ 30) / `invalid_pair` / `bad_line` (gồm dòng 204 có uri không khớp);
+  - xóa tệp đã xoay khi mọi ngày trong đó đã cộng xong.
+- `bin/landing-events.sh on|off|status`: bật có máy chặn (SEC R5-05).
+  - Kiểm các trang privacy của container đang chạy: 5 ngôn ngữ, cùng một nhãn, có câu đếm en/vi, có dòng chân trang en.
+  - Đối chiếu dòng `privacy_notice_version` hiện hành: đúng nhãn và đúng sha256, đọc bằng `ottimo_readonly` + dòng gác.
+  - Smoke sau khi bật. Smoke hỏng thì tự về `off`. Ghi giờ POST thử.
+- `deploy-landing.sh`:
+  - giá trị `LANDING_EVENTS` lạ → FAIL;
+  - đang `on` mà `--rollback` → FAIL (phải `off` trước);
+  - đang `on` mà image mới thiếu câu đếm hoặc dòng chân trang → FAIL.
+- `backup.sh`: thêm `landing-daily-<stamp>.tar.age` (CSV tổng); log thô không vào sao lưu.
+- `bin/guest-demographics.sh` (SEC R5-02):
+  - kiểm tham số bằng regex, tối đa 24 tháng, một `basis`;
+  - `ottimo_readonly` + `default_transaction_read_only` + `psql -X -q`;
+  - dòng gác `psql_ro` + `has_table_privilege` trên 5 bảng;
+  - so SHA với `guest-demographics.sha256`: bắt buộc trên production, hiện chưa có tệp;
+  - mọi dòng phải đúng dạng 5 cột, không thì giữ lại toàn bộ đầu ra;
+  - chỉ in ra stdout.
+- `infra/server/README.md`: thêm 12.4 (runbook bật đo truy cập: off → publish → kiểm → on → timer → smoke, cùng quay lui) và 12.5 (chạy báo cáo nhân khẩu học).
+
+### 23.2 Kiểm đã chạy (máy OPS, Docker)
+- `check-caddy-landing.sh`:
+  - **126 ok, 0 FAIL** trên ảnh caddy đang ghim;
+  - **18 FAIL** khi chạy trên `Caddyfile.landing` của `main`, nghĩa là kiểm có tác dụng.
+- `test/landing-events-daily.test.sh`: 22/22, chạy trên macOS và Ubuntu 24.04 (jq 1.7).
+- `test/landing-events-switch.test.sh`: 18/18.
+- `test/guest-demographics.test.sh`: **30/30 trên DB dev thật**. Cách dựng: image postgres của production, roles `infra/postgres/init`, 75 migration, dữ liệu giả. SQL dùng bản DATA mới trên `main` (7ff88b32: gộp `other_small`, nhóm tuổi chỉ khi P05, loại < 16 tuổi, `basis`).
+- `deploy-landing-privacy.test.sh` 28/28, `rollback.test.sh` 38/38, `backup-privacy-log.test.sh` 6/6 (thêm ca 5), `backup-schedule.test.sh` 16/16, `check-compose.sh` OK, shellcheck `-S warning` sạch.
+
+### 23.3 Giả định
+- [GIẢ ĐỊNH] Đường dẫn JSON của FE-LP là `product/apps/landing-web/src/lib/track-allowlist.json` (đặc tả A2). Bản infra phải trùng từng byte. Regex chuẩn là đầu ra của `regex.jq`:
+  - thứ tự event theo khóa JSON;
+  - vị trí theo lần xuất hiện đầu;
+  - không nén `q[1-9]`.
+  - Khác chữ với ví dụ A2 nhưng tương đương. `track-regex.mjs` của FE-LP phải in đúng chuỗi này.
+- [GIẢ ĐỊNH] CSV tổng nằm ở `state/landing-events/` trên máy chủ, không ở thư mục `daily/` trong volume như đặc tả B2. Lý do: deploy user ghi và sao lưu được trực tiếp, còn volume là của uid 10001. Log thô vẫn ở volume.
+- [GIẢ ĐỊNH] Trình duyệt gửi `Content-Length: 0` cho `sendBeacon`/`fetch` POST không thân qua HTTP/1.1. Qua HTTP/2 không bắt buộc. QA E2E xác nhận.
+- [GIẢ ĐỊNH] `spike` khi trung vị 7 ngày = 0: mọi tổng > 0 đều gắn cờ.
+
+### 23.4 Chưa làm / còn mở
+- `landing-events-weekly` (B3, E2 việc 5) và đếm `website_booking_request` theo ngày (E2 việc 6): chưa có trong gói này.
+- Kiểm "không có log thô > 7 ngày" trong `ops-check.sh` (AC5): chưa làm. Hiện chỉ dựa vào `roll_keep_for` và việc xóa sau khi cộng.
+- Cờ `dominant_pv` (SEC S1) chưa làm, chờ DATA nhận.
+- CI: 3 test mới (`landing-events-daily`, `landing-events-switch`, `guest-demographics`) **chưa có bước trong `ci.yml`**, vì sửa CI cần INV OK. Phần Caddy + aggregate.jq chạy trong `check-caddy-landing.sh`, bước CI này đã có sẵn.
+- SEC ghim SHA của SQL + wrapper trước lần chạy production đầu tiên.

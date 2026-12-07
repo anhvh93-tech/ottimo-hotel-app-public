@@ -102,20 +102,20 @@ mkdir -p "$ST"
 { echo 'date,event,pos,lang,src,dev,count'
   for d in 01:1 02:1 03:1 04:2 05:2 06:2 07:2; do echo "2026-10-${d%%:*},pv,home,ru,direct,m,${d#*:}"; done; } > "$ST/landing-daily.csv"
 printf '2026-10-%s\n' 01 02 03 04 05 06 07 > "$ST/landing-daily-done.txt"
-for i in $(seq 1 41); do line 2026-10-08T01Z /e/1/pv/home/ru/direct/m; done > "$EV/events.log"
+for _ in $(seq 1 41); do line 2026-10-08T01Z /e/1/pv/home/ru/direct/m; done > "$EV/events.log"
 run --date 2026-10-08
 grep -qx '2026-10-08,spike,41,2' "$ST/landing-daily-flags.csv" && ok "spike: 41 > 20 × median 2" || bad "spike: $(cat "$ST/landing-daily-flags.csv") $out"
-for i in $(seq 1 40); do line 2026-10-08T01Z /e/1/pv/home/ru/direct/m; done > "$EV/events.log"
+for _ in $(seq 1 40); do line 2026-10-08T01Z /e/1/pv/home/ru/direct/m; done > "$EV/events.log"
 run --date 2026-10-08
 grep -q ',spike,' "$ST/landing-daily-flags.csv" && bad "40 = 20 × 2 flagged as spike" || ok "no spike at exactly 20 × median (rerun replaced the flag)"
-{ for i in $(seq 1 16); do line 2026-10-09T02Z /e/1/zalo/sticky/vi/facebook/m; done
-  for i in $(seq 1 14); do line 2026-10-09T02Z /e/1/sec/rooms/vi/facebook/m; done
-  for i in $(seq 1 50); do line 2026-10-09T02Z /e/1/pv/home/vi/facebook/m; done; } > "$EV/events.log"
+{ for _ in $(seq 1 16); do line 2026-10-09T02Z /e/1/zalo/sticky/vi/facebook/m; done
+  for _ in $(seq 1 14); do line 2026-10-09T02Z /e/1/sec/rooms/vi/facebook/m; done
+  for _ in $(seq 1 50); do line 2026-10-09T02Z /e/1/pv/home/vi/facebook/m; done; } > "$EV/events.log"
 run --date 2026-10-09
 grep -qx '2026-10-09,dominant,16,30' "$ST/landing-daily-flags.csv" && ok "dominant: 16 of 30 non-pv (pv not counted)" \
   || bad "dominant: $(cat "$ST/landing-daily-flags.csv")"
-{ for i in $(seq 1 16); do line 2026-10-10T02Z /e/1/zalo/sticky/vi/facebook/m; done
-  for i in $(seq 1 13); do line 2026-10-10T02Z /e/1/sec/rooms/vi/facebook/m; done; } > "$EV/events.log"
+{ for _ in $(seq 1 16); do line 2026-10-10T02Z /e/1/zalo/sticky/vi/facebook/m; done
+  for _ in $(seq 1 13); do line 2026-10-10T02Z /e/1/sec/rooms/vi/facebook/m; done; } > "$EV/events.log"
 run --date 2026-10-10
 grep -q '^2026-10-10,dominant' "$ST/landing-daily-flags.csv" && bad "dominant under 30 non-pv" || ok "no dominant with 29 non-pv signals"
 

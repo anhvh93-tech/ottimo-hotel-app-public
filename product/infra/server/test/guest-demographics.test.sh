@@ -13,7 +13,7 @@
 # Needs Docker + jq.   bash product/infra/server/test/guest-demographics.test.sh
 set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-# shellcheck source=lib-devdb.sh
+# shellcheck source=/dev/null
 . "$here/lib-devdb.sh"
 DB="ottimo-gd-test-$$"
 T=$(mktemp -d)
@@ -45,7 +45,7 @@ run() { # args… → rc, out (stdout), err (stderr)
 has() { grep -qxF -- "$1" <<<"$out"; }
 
 devdb_start "$DB" || { echo "FAIL dev database did not start / migrate"; exit 1; }
-echo "ok   dev database: production image, roles, $(jq '.entries | length' "$devdb_product/services/api/src/db/migrations/meta/_journal.json") migrations"
+echo "ok   dev database: production image, roles, $(jq '.entries | length' "$here/../../../services/api/src/db/migrations/meta/_journal.json") migrations"
 
 # ── synthetic data (superuser, triggers and FKs off for the seed only: session_replication_role = replica) ──
 devdb_psql "$DB" <<'SQL'

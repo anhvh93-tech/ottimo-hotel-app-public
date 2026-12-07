@@ -422,6 +422,127 @@ Thêm: trình duyệt thường **không gửi được form trên staging** (BU
 - (g) Bước 7: không đổi mã. Runbook staging (r2.3 S5) đã ghi việc bật công tắc. Không cho seed tự bật, vì công tắc phải bật sau khi đăng nhãn.
 - (h) BUG-R4-054: theo `bug-r4-054-proposal.md` (cần SEC duyệt).
 
+### 12.4 Đo truy cập ẩn danh ottimo.vn – bật `/e/1/…` (FB-INV-014, phương án C+)
+
+Căn cứ:
+- Đặc tả DATA `rounds/round-05/fb-inv-014/DATA-spec.md` (A, B, C3).
+- SEC `rounds/round-03/reviews/SEC-on-web-analytics.md` (thẻ 01–08, mục 3a).
+- SEC `rounds/round-05/reviews/SEC-on-fb-inv-014-spec.md` (mục 5, thẻ R5-05, R5-06).
+
+Chỉ làm trên **production**. Staging luôn để `LANDING_EVENTS=off`: không có tệp events, không có timer.
+
+**Các thành phần**
+- `Caddyfile.landing`: biến `LANDING_EVENTS` chọn snippet `landing_events_on` hoặc `landing_events_off`. Giá trị khác `on`/`off` làm Caddy không khởi động được, nên `deploy-landing.sh` và `landing-events.sh` chặn từ trước.
+  - `off`: `/e/*` trả 204, không ghi log, không có logger thứ hai, không tạo tệp.
+  - `on`: tín hiệu hợp lệ trả 204 và được ghi vào **tệp** `/data/events/events.log` (volume `landing-events`, quyền `0600`).
+    - Dòng log chỉ còn `level, ts, logger, msg, request{proto, method, host, uri}, bytes_read, size, status`. `ts` là giờ UTC, cắt tới giờ.
+    - Tệp xoay mỗi 24 giờ hoặc khi đủ 10 MiB. Giữ tối đa 168 giờ và 10 tệp.
+    - `Sec-GPC: 1` trả 204, không ghi.
+    - Mọi request khác dưới `/e/` trả 404 và không được ghi ở đâu: có query, có `%`, giá trị sai, cặp sai, không phải `POST`, có thân, cross-site, `Origin` lạ.
+    - Log `main` (stdout, IP /24) giữ nguyên cho mọi trang khác.
+    - CI kiểm bằng `infra/ci/check-caddy-landing.sh`.
+- `infra/server/landing-events/`:
+  - `track-allowlist.json`: bản chép của FE-LP, CI so từng byte;
+  - `regex.jq`: sinh regex của route, CI so với Caddyfile;
+  - `aggregate.jq`: luật cộng.
+- `bin/landing-events-daily.sh` + timer `ottimo-landing-events@ottimo-prod.timer` (00:15 giờ VN): cộng số của ngày VN hôm qua.
+  - Ghi vào `state/landing-events/`: `landing-daily.csv` (7 cột), `landing-daily-flags.csv`, `landing-daily-done.txt`.
+  - Xóa các tệp đã xoay khi mọi ngày trong tệp đã cộng xong.
+  - Có `bad_line` thì thoát 1 và báo qua `ottimo-alert`.
+  - Chạy lại cùng ngày cho cùng kết quả: `landing-events-daily.sh --date YYYY-MM-DD`.
+- `bin/landing-events.sh on|off|status`: cách **duy nhất** để đổi `LANDING_EVENTS`.
+- `backup.sh` lưu các CSV tổng (`landing-daily-<stamp>.tar.age`). Log thô **không** vào bản sao lưu.
+
+**Điều kiện trước** (checklist SEC mục 5):
+- SEC đã đọc diff của FE-LP + OPS.
+- INV OK staging (landing build mới, `LANDING_EVENTS=off`) và INV OK production.
+- Decision-log có dòng "SEC duyệt chữ nhãn `2026-12-<dd>`".
+- Bundle `infra/` của production đã làm mới, theo khuôn 12.3 bước 1. Bundle mới phải có:
+  - `Caddyfile.landing`, thư mục `landing-events/`;
+  - `bin/landing-events*.sh`, `deploy-landing.sh`, `backup.sh`;
+  - `systemd/ottimo-landing-events@.*`.
+- `.env` production có dòng `LANDING_EVENTS=off`. Nếu thiếu thì thêm theo khuôn E2: sao lưu `state/env.before-events.*`, ghi bằng `cat >` để giữ `ottimo 0600`.
+- Cài unit mới (chạy bằng root): `install -m 0644 /opt/ottimo-prod/infra/server/systemd/ottimo-landing-events@.* /etc/systemd/system/ && systemctl daemon-reload`. **Chưa** enable.
+
+**Các bước** (làm vào giờ ít khách, liên tục trong một phiên):
+1. **Deploy với `off`.**
+   - Lệnh: `cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/deploy-landing.sh <tag> --digest sha256:<…>`.
+   - Đây là lần đầu container gắn volume `landing-events`, nên compose dựng lại container.
+   - Từ lúc này tới hết bước 2, form không nhận yêu cầu vì máy chủ chưa có nhãn mới. Trang tự chuyển sang khối Zalo/gọi, như lượt 16/11.
+2. **Đăng nhãn thông báo mới.**
+   - Lệnh: `cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/publish-privacy-notice.sh --landing-tag "$(cat /opt/ottimo-prod/state/landing_tag)" --version <nhãn mới> --property DLT --operator <mã>`.
+   - Chạy thử trước, rồi chạy lại với `--apply`.
+   - Nhãn mới phải supersede `2026-11-16` cho đủ 5 ngôn ngữ.
+3. **Kiểm trước khi bật (không đổi gì).**
+   - Lệnh: `cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/landing-events.sh on --property DLT --check-only`.
+   - Lệnh từ chối nếu một trong các điều sau sai:
+     - (a) container đang chạy có đủ 5 trang privacy, mỗi trang đúng một nhãn, cả 5 cùng nhãn V;
+     - (b) trang en và vi có câu đếm đã duyệt;
+     - (c) trang chủ en có dòng chân trang "No cookies. Visits are counted as daily totals only.";
+     - (d) trong DB (đọc bằng `ottimo_readonly`, READ ONLY, có dòng gác), dòng hiện hành của `privacy_notice_version` cho cả 5 ngôn ngữ có nhãn V **và** đúng sha256 của trang đang phục vụ;
+     - (e) stack là production.
+4. **Bật.**
+   - Lệnh: `… landing-events.sh on --property DLT`.
+   - Lệnh kiểm lại (a)–(e), ghi `LANDING_EVENTS=on`, rồi dựng lại container landing với cùng tag.
+   - Smoke: `POST /e/1/pv/home/en/direct/d` qua edge phải trả 204; tệp events có thêm 1 dòng; stdout không có dòng `/e/`.
+   - Smoke hỏng thì lệnh tự đặt lại `off`.
+   - Giờ của lượt POST thử được ghi vào `state/landing-events.log`. DATA trừ 1 khỏi `pv,home,en,direct,d` của ngày VN đó (SEC R5-05).
+5. **Bật timer cộng ngày** (root, làm một lần).
+   - Lệnh: `systemctl enable --now ottimo-landing-events@ottimo-prod.timer`.
+   - Kiểm: `systemctl list-timers 'ottimo-landing-events@*'`.
+6. **Smoke sau khi bật.** Ghi kết quả vào báo cáo OPS, chỉ gồm số đếm và tên tệp.
+   - `landing-events.sh status`: `.env` = on, container = on, có `events.log`, timer enabled.
+   - Từ máy ngoài, mở `https://ottimo.vn/` bằng trình duyệt thường (không bật GPC).
+     - Số dòng của `events.log` phải tăng (xem bằng `status`).
+     - `journalctl CONTAINER_TAG=<container landing> --since -10min | grep -c '"/e/1/'` phải ra 0.
+   - Sáng hôm sau:
+     - `journalctl -u ottimo-landing-events@ottimo-prod --since today` có dòng `<ngày>: <n> signals …`, không có `bad_line`;
+     - `state/landing-events/landing-daily.csv` có dòng của ngày đó.
+   - Sau 8 ngày: `/data/events` không còn tệp nào cũ hơn 7 ngày. `status` liệt kê tên tệp có mốc giờ.
+
+**Quay lui** (SEC R5-05: luôn đặt `off` **trước**, rồi mới đổi image)
+1. Chạy `… landing-events.sh off`. Lệnh ghi `off` và dựng lại container. Smoke: trả 204 và tệp events không thêm dòng.
+2. Nếu cần quay lui image, chạy `deploy-landing.sh --rollback`. Lệnh này từ chối khi `LANDING_EVENTS` còn `on`.
+3. Timer có thể để nguyên: script thấy `off` thì thoát 0, không cộng gì. Muốn tắt hẳn thì chạy `systemctl disable --now ottimo-landing-events@ottimo-prod.timer`.
+4. Log thô còn lại tự hết hạn sau tối đa 7 ngày. Không xóa CSV tổng: tệp chỉ có số.
+
+**Lưu ý**
+- Deploy landing mới khi đang `on`: `deploy-landing.sh` kiểm image mới vẫn có câu đếm (en/vi) và dòng chân trang. Thiếu thì lệnh từ chối; khi đó chạy `landing-events.sh off` trước.
+- Nhãn mới trong image mới vẫn cần chạy `publish-privacy-notice.sh` như mọi lần (12.3).
+- Đầu ra của các script chỉ có số đếm, tên tệp và tên nhóm. Không dán log thô vào chat hay báo cáo.
+- Tóm tắt tuần (`landing-events-weekly`, DATA B3) **chưa có** trong gói này. Trong lúc chờ, ORC/DATA nhờ OPS đọc `landing-daily.csv` trên máy chủ, chỉ lấy số tổng.
+
+### 12.5 Báo cáo nhân khẩu học khách – `guest-demographics.sh` (FB-INV-014 phần 2)
+
+Wrapper chạy SQL `infra/server/guest-demographics-monthly.sql` (do DATA viết) ở chế độ chỉ đọc. Đầu ra là số tổng theo tháng, nhóm nhỏ đã được gộp (k = 3).
+
+**Điều kiện trước lần chạy production đầu tiên** (SEC R5-02, mục 5 dòng 17)
+- SEC ghim SHA-256 của SQL và wrapper trong decision-log.
+- Sau đó commit tệp `infra/server/guest-demographics.sha256`, định dạng `sha256sum`: `<hash>  guest-demographics-monthly.sql` và `<hash>  bin/guest-demographics.sh`.
+- Chưa có tệp này thì wrapper từ chối chạy trên production. Có tệp thì wrapper luôn so hash trước khi chạy.
+- Mỗi lần chạy cần INV cho phép trong chat.
+
+**Lệnh** (chạy bằng deploy user):
+
+```
+cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/guest-demographics.sh --property DLT --from 2026-07 --to 2026-12 [--basis in_house|arrival]
+```
+
+- Kiểm tham số:
+  - mã cơ sở `^[A-Z0-9]{2,8}$`;
+  - tháng dạng `YYYY-MM`, `to ≥ from`, tối đa 24 tháng;
+  - mỗi lần chạy một `basis`, mặc định `in_house`.
+  - Sai thì thoát 2.
+- SQL kiểm lại tham số và kiểm "đúng một cơ sở". Không đạt thì thoát 3, không in gì.
+- Phiên DB chạy bằng `ottimo_readonly`, READ ONLY, `psql -X`, có dòng gác ở cả hai phiên:
+  - phiên đầu kiểm vai và quyền SELECT trên 5 bảng;
+  - phiên sau chạy báo cáo.
+- Mọi dòng in ra phải đúng dạng `tháng|basis|chiều|giá trị|số`. Có một dòng lạ thì toàn bộ đầu ra bị giữ lại.
+- Chỉ in ra stdout: không tệp tạm, không `tee`, không journald, không ghi vào `state/`, không email.
+- Kết quả chỉ trình INV. Repo chỉ ghi "đã chạy, ngày, khoảng tháng, basis, mã thoát".
+
+Test: `infra/server/test/guest-demographics.test.sh` dựng DB dev thật (image postgres của production, roles, toàn bộ migration, dữ liệu giả) và kiểm đủ các ca của DATA E2 cùng SEC R5-01..03.
+
 ## 13. v1.0.1 – tin Google Chat (yêu cầu đặt phòng) và kiểm vận hành mới
 
 Căn cứ:
