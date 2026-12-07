@@ -129,7 +129,11 @@ describe('fonts (SEC C-1, concept 3)', () => {
       );
       // visible page copy is checked on the built pages (dist-checks checkGlyphCoverage); here: the notice, the static
       // form labels and the run-time strings the script writes (never in the built HTML)
-      const text = JSON.stringify(PRIVACY_NOTICE[lang]) + JSON.stringify(COPY[lang].book.form);
+      // + the footer counting line (FB-INV-014): only built in the counting builds, not in the preview the script reads
+      const text =
+        JSON.stringify(PRIVACY_NOTICE[lang]) +
+        JSON.stringify(COPY[lang].book.form) +
+        COPY[lang].footer.counting;
       const S = BOOKING_STRINGS[lang];
       const runtime =
         JSON.stringify(S) +

@@ -1,0 +1,11 @@
+---
+// Anonymous visit counting C+ (FB-INV-014): the module script only. Rendered by Base.astro through the @track alias
+// (astro.config.ts) – this file in builds that publish the privacy notice with the counting sentence
+// (lib/booking-request.ts VISIT_COUNTING), an empty stand-in otherwise, so the booking-form review build and the
+// builds without the notice carry no counting code at all.
+---
+
+<script>
+  import { startTracking } from '../scripts/track';
+  startTracking();
+</script>

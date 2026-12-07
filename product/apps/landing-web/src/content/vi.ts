@@ -343,6 +343,7 @@ export const vi: Copy = {
     links: 'Liên kết OTTIMO',
     place: 'Đà Lạt · Việt Nam',
     privacy: 'Thông báo xử lý dữ liệu',
+    counting: 'Không dùng cookie. Lượt truy cập chỉ được đếm thành tổng theo ngày.',
     operator: 'Đơn vị vận hành',
     taxCode: 'MST',
   },

@@ -213,7 +213,11 @@ export function checkInlineCode({ html }) {
 }
 
 /** ADR-014 2.6 + SEC C-1: nothing loads from another origin; no iframe/embed; JS sets no cookie, calls no network. */
-export function checkThirdParty({ html, files }, siteUrl, { bookingRequest = false } = {}) {
+export function checkThirdParty(
+  { html, files },
+  siteUrl,
+  { bookingRequest = false, counting = false } = {},
+) {
   const problems = [];
   const origin = new URL(siteUrl).origin;
   for (const page of html) {
@@ -252,8 +256,12 @@ export function checkThirdParty({ html, files }, siteUrl, { bookingRequest = fal
   for (const file of files.filter((f) => f.endsWith('.js'))) {
     const js = readFileSync(file, 'utf8');
     // fetch() is allowed only for the booking request (same origin – absolute URLs are refused just below).
-    const banned = ['document.cookie', 'XMLHttpRequest', 'sendBeacon', 'WebSocket', 'EventSource'];
-    if (!bookingRequest) banned.push('fetch(');
+    // FB-INV-014: the visit counting module (and only it – the file that builds /e/1/ paths) may call sendBeacon and
+    // its fetch fallback, in builds that count visits; checkTracking checks what it sends.
+    const trackModule = counting && isTrackModule(js);
+    const banned = ['document.cookie', 'XMLHttpRequest', 'WebSocket', 'EventSource'];
+    if (!trackModule) banned.push('sendBeacon');
+    if (!bookingRequest && !trackModule) banned.push('fetch(');
     for (const bad of banned)
       if (js.includes(bad))
         problems.push(`${path.basename(file)}: uses ${bad} (the page sends nothing anywhere)`);
@@ -615,6 +623,8 @@ export function checkSitemapRobots({ dist, html }, { siteUrl, langs, indexable }
     if (!/Allow: \/\n/.test(robots) || !robots.includes(`Sitemap: ${site}/sitemap-index.xml`))
       problems.push('robots.txt (production) must allow / and point to the sitemap');
     if (!robots.includes('Disallow: /v1/')) problems.push('robots.txt must disallow /v1/');
+    if (!robots.includes('Disallow: /e/'))
+      problems.push('robots.txt must disallow /e/ (FB-INV-014)');
   } else if (!/Disallow: \/\s*$/m.test(robots))
     problems.push('robots.txt (preview build) must disallow everything');
   return problems;
@@ -911,6 +921,123 @@ export function checkNoticeVersion({ html }) {
   return problems;
 }
 
+/** The visit counting module = the JS file that builds the /e/1/… path (FB-INV-014). */
+export function isTrackModule(js) {
+  return js.includes('/e/1/');
+}
+
+/** Strings a test switch would leave in the bundle (SEC FB-R5-SEC-DATA-07): none may ship, counting or not. */
+export const TRACK_TEST_SWITCHES = [
+  'addInitScript',
+  '__TRACK',
+  '__track',
+  'trackDebug',
+  'TRACK_FORCE',
+  'forceTrack',
+  'LANDING_EVENTS',
+  'globalPrivacyControl=!1',
+  'webdriver=!1',
+];
+
+/** The counting module's own chunk, gzip (DATA-spec E1 AC8). */
+export const TRACK_MODULE_GZ = 2048;
+
+const CONTACT_HREF =
+  /^(https:\/\/(oa\.)?zalo\.me\/|tel:|mailto:|https:\/\/wa\.me\/|https:\/\/t\.me\/|viber:|https:\/\/maps\.app\.goo\.gl\/|https:\/\/(www\.)?facebook\.com\/)/;
+
+/**
+ * Anonymous visit counting C+ (FB-INV-014, DATA-spec E1 AC1/AC7/AC8, SEC FB-R3-SEC-DATA-04, FB-R5-SEC-DATA-07).
+ * `allow` = src/lib/track-allowlist.json; `counting` = the build ships the module (lib/booking-request.ts VISIT_COUNTING).
+ *  - every data-track names a pair of the allowlist; data-room / data-gallery-open name an allowlisted room slug;
+ *  - every contact, Maps and Facebook link and every link to #book carries data-track (a room card's link to #book its
+ *    data-room) – on every page of a counting build;
+ *  - page-view position on <body data-track-page>: home / privacy / notfound;
+ *  - counting build: one module file, ≤ TRACK_MODULE_GZ gzip, loaded by every page, footer line on every page;
+ *    other builds: no module, no footer line;
+ *  - no test switch in any JS file.
+ */
+export function checkTracking({ html, files }, { counting = false, allow }) {
+  const problems = [];
+  const pair = (v) => {
+    const [event = '', pos = '', extra] = (v ?? '').split(':');
+    return (
+      extra === undefined && Object.hasOwn(allow.events, event) && allow.events[event].includes(pos)
+    );
+  };
+  const js = files.filter((f) => f.endsWith('.js'));
+  const modules = js.filter((f) => isTrackModule(readFileSync(f, 'utf8')));
+  for (const f of js) {
+    const src = readFileSync(f, 'utf8');
+    for (const bad of TRACK_TEST_SWITCHES)
+      if (src.includes(bad))
+        problems.push(`${path.basename(f)}: contains "${bad}" (test switch – SEC R5-07)`);
+  }
+  if (counting) {
+    if (modules.length !== 1) problems.push(`${modules.length} counting module files (want 1)`);
+    for (const f of modules) {
+      const gz = gzipSync(readFileSync(f)).length;
+      if (gz > TRACK_MODULE_GZ)
+        problems.push(`${path.basename(f)}: ${gz} B gzip > ${TRACK_MODULE_GZ}`);
+    }
+  } else if (modules.length) {
+    problems.push(
+      `counting module shipped in a build without it: ${modules.map((f) => path.basename(f)).join(', ')}`,
+    );
+  }
+  const moduleUrls = modules.map((f) => `/_astro/${path.basename(f)}`);
+  for (const page of html) {
+    const t = tags(page.source);
+    const want = /\/404\/$/.test(page.path)
+      ? 'notfound'
+      : /\/privacy\/$/.test(page.path)
+        ? 'privacy'
+        : 'home';
+    const body = t.find((x) => x.name === 'body');
+    if (body?.attrs['data-track-page'] !== want)
+      problems.push(
+        `${page.path}: <body data-track-page="${body?.attrs['data-track-page']}"> (want ${want})`,
+      );
+    for (const x of t) {
+      if (x.attrs['data-track'] !== undefined && !pair(x.attrs['data-track']))
+        problems.push(
+          `${page.path}: data-track="${x.attrs['data-track']}" is not an allowlisted pair`,
+        );
+      if (
+        x.attrs['data-room'] !== undefined &&
+        x.name === 'a' &&
+        !allow.events.room.includes(x.attrs['data-room'])
+      )
+        problems.push(`${page.path}: data-room="${x.attrs['data-room']}" not in the allowlist`);
+      if (
+        x.attrs['data-gallery-open'] !== undefined &&
+        !allow.events.gallery.includes(x.attrs['data-gallery-open'].replace(/^gal-/, ''))
+      )
+        problems.push(
+          `${page.path}: data-gallery-open="${x.attrs['data-gallery-open']}" not in the allowlist`,
+        );
+    }
+    if (!counting) {
+      if (page.source.includes('class="f-count"'))
+        problems.push(`${page.path}: counting line without counting`);
+      continue;
+    }
+    for (const a of t.filter((x) => x.name === 'a')) {
+      const href = a.attrs.href ?? '';
+      const book = /#book$/.test(href);
+      if (!CONTACT_HREF.test(href) && !book) continue;
+      if (book && a.attrs['data-room'] !== undefined) continue; // room card → `room` event
+      if (a.attrs['data-track'] === undefined)
+        problems.push(`${page.path}: <a href="${href.slice(0, 40)}"> has no data-track`);
+    }
+    const scripts = t.filter((x) => x.name === 'script' && x.attrs.src).map((x) => x.attrs.src);
+    if (!moduleUrls.some((u) => scripts.includes(u)))
+      problems.push(`${page.path}: counting module not loaded`);
+    if ((page.source.match(/class="f-count"/g) ?? []).length !== 1)
+      problems.push(`${page.path}: footer counting line missing`);
+  }
+  return problems;
+}
+
 export function runAll(dist, opts) {
   const d = loadDist(dist);
   return {
@@ -928,5 +1055,6 @@ export function runAll(dist, opts) {
     glyphs: checkGlyphCoverage(d),
     langFonts: checkLangFonts(d),
     noticeVersion: checkNoticeVersion(d),
+    ...(opts.allow ? { tracking: checkTracking(d, opts) } : {}),
   };
 }

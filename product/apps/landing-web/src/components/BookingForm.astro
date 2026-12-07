@@ -32,7 +32,7 @@ const counts = (from: number, to: number) => Array.from({ length: to - from + 1 
 ---
 
 <noscript>
-  <p>{f.noJs}<a class="link-in" href={links.zalo}>{links.zalo.replace(/^https:\/\//, '')}</a></p>
+  <p>{f.noJs}<a class="link-in" href={links.zalo} data-track="zalo:book">{links.zalo.replace(/^https:\/\//, '')}</a></p>
 </noscript>
 <form
   id="bk-form"
@@ -282,10 +282,10 @@ const counts = (from: number, to: number) => Array.from({ length: to - from + 1 
   <p id="bk-done-fallback" class="muted"></p>
   <p id="bk-done-estimate" class="muted" hidden></p>
   <p id="bk-done-tonight" hidden>
-    {f.done.tonight}<a class="link-in" href={links.tel}>{hotline}</a>
+    {f.done.tonight}<a class="link-in" href={links.tel} data-track="call:book">{hotline}</a>
   </p>
   <div class="actions">
-    <a class="btn btn-primary" id="bk-open-zalo" href={links.zalo}>{f.done.openZalo}</a>
+    <a class="btn btn-primary" id="bk-open-zalo" href={links.zalo} data-track="zalo:book">{f.done.openZalo}</a>
     <button type="button" class="btn btn-ghost" id="bk-again">{f.done.again}</button>
   </div>
 </div>

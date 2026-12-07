@@ -22,13 +22,18 @@ const { t } = Astro.props;
       <p class="muted">{t.location.intro}</p>
       <address><span id="addr-text">{addressLine}</span></address>
       <div class="actions">
-        <a class="btn btn-ghost" target="_blank" rel="noopener noreferrer" href={site.mapUrl}
-          >{t.location.maps}<span class="sr">{t.actions.newTab}</span></a
+        <a
+          class="btn btn-ghost"
+          target="_blank"
+          rel="noopener noreferrer"
+          href={site.mapUrl}
+          data-track="map:location">{t.location.maps}<span class="sr">{t.actions.newTab}</span></a
         >
         <button
           type="button"
           class="btn btn-ghost"
           id="copy-addr"
+          data-track="addr:location"
           data-copied={t.location.copied}
           data-failed={t.location.copyFailed}>{t.location.copy}</button
         >
@@ -57,7 +62,7 @@ const { t } = Astro.props;
       </table>
       <p class="small muted">{t.location.note}</p>
       <p class="loc-ask">
-        <a class="link" href="#book">{t.location.ask}<Icon name="arrow" /></a>
+        <a class="link" href="#book" data-track="plan:location">{t.location.ask}<Icon name="arrow" /></a>
       </p>
     </div>
     <Picture

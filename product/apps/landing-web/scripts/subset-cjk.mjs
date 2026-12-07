@@ -246,7 +246,12 @@ function readDist(dist, lang) {
   };
   // part A also takes the production build (form off: the Zalo/call block instead of the form) when it exists
   const prod = path.join(path.dirname(dist), 'dist', lang, 'index.html');
-  const home = [read(`${lang}/index.html`), existsSync(prod) ? readFileSync(prod, 'utf8') : ''];
+  // … and the live-form build (FB-INV-014: the footer counting line only exists in builds that count visits)
+  const live = path.join(path.dirname(dist), 'dist-booking-live', lang, 'index.html');
+  const home = [
+    read(`${lang}/index.html`),
+    ...[prod, live].map((f) => (existsSync(f) ? readFileSync(f, 'utf8') : '')),
+  ];
   if (!read(`${lang}/index.html`))
     throw new Error(`${dist}/${lang}/index.html missing – run build:booking-preview first`);
   const other = [read(`${lang}/privacy/index.html`), read(`${lang}/404/index.html`)];
