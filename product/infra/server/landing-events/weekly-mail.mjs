@@ -43,7 +43,12 @@ try {
   out('failed (input is not JSON)', 2);
 }
 const isText = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
-if (!isText(msg?.subject, 200) || /[\r\n]/.test(msg.subject) || !isText(msg?.text, 16384) || !isText(msg?.html, 49152))
+if (
+  !isText(msg?.subject, 200) ||
+  /[\r\n]/.test(msg.subject) ||
+  !isText(msg?.text, 16384) ||
+  !isText(msg?.html, 49152)
+)
   out('failed (input shape)', 2);
 
 const to = (env.EMAIL_FROM ?? '').trim();
