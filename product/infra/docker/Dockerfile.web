@@ -33,7 +33,7 @@ RUN pnpm exec turbo run build --filter=./apps/*
 # Caddy answered index.html for them, so the PWA could not install. Files 0644, directories 0755, owner root.
 RUN chmod -R u=rwX,go=rX apps/admin-web/dist apps/mobile/dist apps/guest-web/dist
 
-FROM caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f AS runtime
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS runtime
 # Run as an unprivileged user (FB-R1-SEC-OPS-07). The binary's cap_net_bind_service is removed (it would also
 # break cap_drop: [ALL]): dev listens on 8081-8083; staging/production bind 80/443 thanks to the namespaced sysctl
 # net.ipv4.ip_unprivileged_port_start=0 set in docker-compose.prod.yml – still no capability.
