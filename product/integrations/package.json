@@ -58,11 +58,11 @@
     "clean": "rm -rf dist"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
+    "@types/node": "^22.20.7",
     "typescript": "~5.8.3",
     "vitest": "^4.1.12"
   },
   "dependencies": {
-    "nodemailer": "10.0.16"
+    "nodemailer": "10.6.3"
   }
 }
