@@ -543,16 +543,16 @@ Thành phần (đều trong bundle `infra/server/`):
   - đọc `state/landing-events/landing-daily.csv`, `landing-daily-flags.csv`, `landing-daily-done.txt` (do script ngày ghi). Một ngày "có dữ liệu" khi có trong `done` (ngày 0 tín hiệu vẫn tính);
   - ngày có cờ `spike` / `dominant` / `dominant_pv` bị loại khỏi **mọi** số của tuần và được nêu ngày ở dòng 9; ngày thiếu dữ liệu cũng được nêu;
   - mỗi lượt smoke POST trả 204 trong `state/landing-events.log` trừ đúng 1 khỏi `pv/home/en/direct/d` của ngày VN đó (không xuống dưới 0); dòng 9 ghi "đã trừ <n> lượt thử" (SEC R5-05). Smoke hỏng (`code=000`…) không trừ;
-  - so sánh dòng 1 = so **trung bình mỗi ngày dùng được** của hai tuần (bằng so tổng khi cả hai đủ 7 ngày; dòng 9 ghi khi số ngày khác nhau). Tuần trước không có ngày nào → "chưa có tuần trước", không chia cho 0. Tuần đầu (07–13/12) sẽ ra đúng như vậy;
+  - so sánh dòng 1 = so **trung bình mỗi ngày dùng được** của hai tuần (bằng so tổng khi cả hai đủ 7 ngày; dòng 9 ghi khi số ngày khác nhau). Tuần trước không có ngày nào → "chưa có tuần trước"; tuần này không có ngày nào → "không so được" (không in "−100 %", ARC WK-02). Không bao giờ chia cho 0. Tuần đầu (07–13/12) sẽ ra đúng như vậy;
   - "trên 100 lượt xem" = trên 100 lượt xem trang chủ (`pv/home`, mọi nguồn), làm tròn; không có lượt xem → "–";
   - gửi email multipart (text/plain đúng khuôn + text/html theo brand: chữ Ink trên nền Ivory, tiêu đề Lora, nội dung Be Vietnam Pro, một đường kẻ Light Oak, không emoji) tới **hộp thư chung = `EMAIL_FROM` của stack** (`info@` trên production), qua đường SMTP relay của worker: chương trình `landing-events/weekly-mail.mjs` chạy trong một container worker dùng một lần (`dc run --rm --no-deps … worker`, như `mail-test.mjs`). Địa chỉ không nằm trong tham số, stdin của script hay log; script không ghi bản tóm tắt ra đĩa.
 - `bin/website-requests-daily.sh` + `website-requests-daily.sql` – số yêu cầu website nhận trong Desk theo **ngày tạo giờ VN**, một cơ sở. Role `ottimo_readonly`, giao dịch READ ONLY + ROLLBACK, `psql -X`, dòng gác như `ops-check` + quyền SELECT; chỉ `count(*)`. Đầu ra đúng một dòng `YYYY-MM-DD|<n>` mỗi ngày (ngày không có in 0). Không đếm `status = spam` và dòng `declined / erased_on_request` (dấu vết duy nhất còn lại của yêu cầu thử US-155 sau khi xóa – nên yêu cầu xóa dữ liệu thật của khách cũng bị bỏ, hiếm). Mã thoát: 0 · 1 lỗi DB/gác · 2 tham số sai · 3 không có đúng một cơ sở.
-- `systemd/ottimo-landing-events-weekly@.service` + `.timer` – thứ Hai 08:00 giờ VN, `Persistent=true`, chạy bằng `ottimo`, `UMask 0077`, `NoNewPrivileges`, `PrivateTmp` (như unit ngày).
+- `systemd/ottimo-landing-events-weekly@.service` + `.timer` – thứ Hai 08:00 giờ VN, `Persistent=true`, chạy bằng `ottimo`, `UMask 0077`, `NoNewPrivileges`, `PrivateTmp` (như unit ngày). `TimeoutStartSec=15min` (cả unit ngày); `After=ottimo-landing-events@%i.service` để khi hai timer cùng chạy bù lúc khởi động, Chủ nhật được cộng trước khi tóm tắt đọc CSV. Lệnh `dc run` gửi mail được bọc `timeout 300` (ARC WK-04).
 
 Lỗi và cảnh báo (`journalctl -t ottimo-alert`, unit `failed`, thoát 1):
 - thiếu CSV / cờ / `done` hoặc sai định dạng của script ngày → **không gửi**;
 - đếm Desk lỗi → **vẫn gửi** tóm tắt, dòng 6 ghi "không đọc được" (dòng 9 ghi lại), rồi báo lỗi. Lý do: INV vẫn nhận số web đúng sáng thứ Hai, lỗi DB được báo riêng;
-- gửi email lỗi.
+- gửi email lỗi. Cảnh báo có mã thoát của `dc run` (124 = quá 300 giây) và dòng stderr cuối nếu đó là chữ thường ngắn, không có `@`; ngược lại ghi "stderr withheld" (ARC WK-06). Đếm Desk lỗi: cảnh báo ghi mã thoát của `website-requests-daily.sh`. Lỗi khởi tạo trong `weekly-mail.mjs` chỉ in `weekly-mail: failed (setup)` (SEC S4).
 - Trước khi in hay gửi, script từ chối nếu văn bản có `events-<số>` (tên tệp xoay) hoặc `@`.
 
 Lệnh chạy tay (deploy user, không ghi gì):

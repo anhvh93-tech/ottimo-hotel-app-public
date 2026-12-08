@@ -1089,3 +1089,15 @@ Việc trên máy chủ (ORC, trước 14/12):
 2. Cài unit bằng root theo README 12.4.
 3. Kiểm trước 14/12 bằng `--week 2026-11-30 --print`. Tuần 07–13/12 bị từ chối tới khi hết tuần. Kết quả mong đợi: thoát 0, toàn số 0, "thiếu dữ liệu 7 ngày". Cùng lúc chạy `website-requests-daily.sh --property DLT --from 2026-12-07 --to <hôm qua>`.
 4. Sáng 14/12 kiểm `journalctl -u ottimo-landing-events-weekly@ottimo-prod`, rồi kiểm email trong hộp thư chung. Ghi vào báo cáo "chạy, ngày, mã thoát", không dán văn bản email.
+
+Phản hồi review (`ARC-on-ops-weekly.md` ĐCĐK, `SEC-on-ops-weekly.md` ĐẠT), sửa trong cùng PR:
+- Đã sửa:
+  - **WK-02:** tuần này không có ngày dùng được thì dòng 1 in "không so được", không in "−100 %".
+  - **WK-04:** thêm `TimeoutStartSec=15min` cho unit tuần và unit ngày; bọc `dc run` bằng `timeout 300`; thêm `After=ottimo-landing-events@%i.service` cho unit tuần.
+  - **WK-06:** cảnh báo ghi mã thoát và dòng stderr cuối nếu dòng đó an toàn; nếu không thì ghi "stderr withheld".
+  - **SEC S4:** phần khởi tạo của `weekly-mail.mjs` bọc trong try/catch, lỗi chỉ in một dòng `failed (setup)`.
+- Chưa làm: WK-01 (chờ DATA chọn); WK-07 và SEC S1–S3 vào backlog.
+- Test chạy lại:
+  - `landing-events-weekly.test.sh`: **55 ok, 0 failed** (thêm B5, E7b, E8b–d, M8, U);
+  - `landing-events-daily.test.sh`: 38 passed, 0 failed;
+  - shellcheck: sạch.

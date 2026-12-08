@@ -8,7 +8,8 @@
 #   - every 204 smoke POST of state/landing-events.log takes 1 off pv,home,en,direct,d of its Vietnam day (SEC R5-05),
 #     never below 0; the number taken off this week is written in line 9;
 #   - the comparison (line 1) is between the DAILY AVERAGES of the usable days of the two weeks (equal to the totals
-#     when both have 7); no usable day the week before → "chưa có tuần trước", never a division by zero;
+#     when both have 7); no usable day the week before → "chưa có tuần trước", none this week → "không so được"
+#     (ARC WK-02: never "-100 %" for a week without data), never a division by zero;
 #   - "trên 100 lượt xem" = per 100 views of the home page (pv/home, every source), rounded; no home view → "–".
 def addd($n): strptime("%Y-%m-%d") | mktime + $n * 86400 | strftime("%Y-%m-%d");
 def dm: "\(.[8:10])/\(.[5:7])";
@@ -49,6 +50,7 @@ def per100($x; $base): if $base > 0 then ($x * 100 / $base) | round | tostring e
 | ($w | n(.e == "plan")) as $plan
 | ($w | [.[] | select(.e == "zalo" or .e == "call" or .e == "whatsapp" or .e == "telegram" or .e == "viber" or .e == "email") | .n] | sum) as $contact
 | (if $npu == 0 then "chưa có tuần trước"
+   elif $nu == 0 then "không so được, tuần này không có ngày dùng được"
    elif $prev_entries == 0 then "tuần trước 0"
    else (((($entries / ([$nu, 1] | max)) - ($prev_entries / $npu)) * 100 / ($prev_entries / $npu)) | round)
         | if . > 0 then "+\(.) %" else "\(.) %" end end) as $cmp

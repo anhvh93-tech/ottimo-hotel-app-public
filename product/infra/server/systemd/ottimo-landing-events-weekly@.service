@@ -8,6 +8,8 @@
 Description=OTTIMO landing events: weekly summary (last Monday–Sunday, Vietnam) of /opt/%i
 Wants=docker.service
 After=docker.service
+# ARC WK-04 (b): when both timers catch up at boot, Sunday is counted before the summary reads the CSV.
+After=ottimo-landing-events@%i.service
 
 [Service]
 Type=oneshot
@@ -19,3 +21,5 @@ UMask=0077
 PrivateTmp=true
 NoNewPrivileges=true
 Nice=10
+# ARC WK-04 (a): a hung docker call never holds the unit (and the next run) forever.
+TimeoutStartSec=15min

@@ -15,15 +15,20 @@ import {
   smtpConfigFromCredentials,
 } from '@ottimo/integrations/notification';
 
-const require = createRequire(`${process.cwd()}/`);
-const { resolveFileSecrets } = require('./dist/config.js');
-
 const out = (s, code) => {
   console.log(`weekly-mail: ${s}`);
   process.exit(code);
 };
 
-const env = resolveFileSecrets(process.env);
+// SEC FB-R5-SEC-OPSW-S4: a setup error (config, credentials, transport) prints the one known line, never a stack.
+let env;
+try {
+  const require = createRequire(`${process.cwd()}/`);
+  const { resolveFileSecrets } = require('./dist/config.js');
+  env = resolveFileSecrets(process.env);
+} catch {
+  out('failed (setup)', 1);
+}
 if ((env.EMAIL_PROVIDER ?? '').trim() !== 'smtp') out('failed (EMAIL_PROVIDER is not smtp)', 2);
 
 let raw = '';
@@ -41,14 +46,20 @@ const isText = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= 
 if (!isText(msg?.subject, 200) || /[\r\n]/.test(msg.subject) || !isText(msg?.text, 16384) || !isText(msg?.html, 49152))
   out('failed (input shape)', 2);
 
-const hasSmtpVars = Object.entries(env).some(
-  ([k, v]) => k.startsWith('EMAIL_SMTP_') && (v ?? '').trim() !== '',
-);
-const creds = hasSmtpVars ? await new EnvCredentialProvider(env).get('env:EMAIL_SMTP') : {};
-const cfg = smtpConfigFromCredentials(creds, env.EMAIL_FROM ? { from: env.EMAIL_FROM } : {});
 const to = (env.EMAIL_FROM ?? '').trim();
 if (!isEmailAddress(to)) out('failed (EMAIL_FROM missing or invalid)', 2);
-const transport = createSmtpTransport(cfg);
+let cfg;
+let transport;
+try {
+  const hasSmtpVars = Object.entries(env).some(
+    ([k, v]) => k.startsWith('EMAIL_SMTP_') && (v ?? '').trim() !== '',
+  );
+  const creds = hasSmtpVars ? await new EnvCredentialProvider(env).get('env:EMAIL_SMTP') : {};
+  cfg = smtpConfigFromCredentials(creds, env.EMAIL_FROM ? { from: env.EMAIL_FROM } : {});
+  transport = createSmtpTransport(cfg);
+} catch {
+  out('failed (setup)', 1);
+}
 
 try {
   await transport.sendMail({

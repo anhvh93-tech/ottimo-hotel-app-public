@@ -91,7 +91,7 @@ desk="" db_fail=0
 if rows=$("$here/website-requests-daily.sh" --property "$property" --from "$ws" --to "$we" 2>/dev/null); then
   desk=$(awk -F'|' '{ s += $2 } END { print s + 0 }' <<<"$rows")
 else
-  db_fail=1
+  db_fail=$?   # 1 DB/guard/shape · 2 parameters · 3 no single property (website-requests-daily.sh)
 fi
 
 # 4. the summary (in memory only)
@@ -105,13 +105,22 @@ if [ "$print" -eq 1 ]; then
   printf '%s\n' "$text"
 else
   prog=$(cat "$le/weekly-mail.mjs")
-  res=$(dc run --rm --no-deps -T --entrypoint node worker --input-type=module -e "$prog" <<<"$msg" 2>/dev/null \
-    | grep -E '^weekly-mail: (sent|failed \([A-Za-z0-9_ .-]*\))$' | tail -n 1 || true)
+  # ARC WK-04 (a): a hung docker never holds the unit (TimeoutStartSec is the outer cap); coreutils timeout is on the
+  # server, absent on a bare macOS test machine. ARC WK-06: exit code + one safe stderr line kept for the alert.
+  tmo=(); if command -v timeout >/dev/null; then tmo=(timeout 300); fi
+  mrc=0
+  raw=$(${tmo[@]+"${tmo[@]}"} "${LE_TEST_DC:-$here/dc}" run --rm --no-deps -T --entrypoint node worker --input-type=module -e "$prog" \
+    <<<"$msg" 2>&1) || mrc=$?
+  res=$(grep -E '^weekly-mail: (sent|failed \([A-Za-z0-9_ .-]*\))$' <<<"$raw" | tail -n 1 || true)
+  # reason: the last other line, only if it is short plain text without an address; otherwise withheld
+  why=$(grep -vE '^weekly-mail: ' <<<"$raw" | sed '/^[[:space:]]*$/d' | tail -n 1 | sed 's/^[[:space:]]*//' || true)
+  [[ "$why" =~ ^[A-Za-z0-9\ ._:/\(\),=-]{1,160}$ ]] && [[ "$why" != *events-[0-9]* ]] || why="stderr withheld"
+  [ "$mrc" -ne 124 ] || why="timed out after 300 s"
   case "$res" in
     "weekly-mail: sent") log "week $ws..$we: summary sent to the shared mailbox" ;;
-    "weekly-mail: failed ("*) fail "week $ws..$we: e-mail ${res#weekly-mail: }" ;;
-    *) fail "week $ws..$we: no answer from the one-off worker (docker or SMTP path) – run again with --print" ;;
+    "weekly-mail: failed ("*) fail "week $ws..$we: e-mail ${res#weekly-mail: }, exit $mrc" ;;
+    *) fail "week $ws..$we: no answer from the one-off worker (exit $mrc: $why) – run again with --print" ;;
   esac
 fi
-[ "$db_fail" -eq 0 ] || fail "week $ws..$we: Desk count of website requests failed (website-requests-daily.sh) – line 6 says 'không đọc được'"
+[ "$db_fail" -eq 0 ] || fail "week $ws..$we: Desk count of website requests failed (website-requests-daily.sh exit $db_fail: 1 DB/guard, 3 unknown property) – line 6 says 'không đọc được'"
 exit 0
