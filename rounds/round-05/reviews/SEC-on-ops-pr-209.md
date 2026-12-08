@@ -146,3 +146,57 @@ SEC đã đọc toàn bộ hai tệp ở các phiên bản dưới đây và ch�
 - Lệnh `on` đối chiếu sha256 trang đang phục vụ với dòng đã đăng trong DB. Chặt hơn yêu cầu R5-05 (SEC chỉ đòi so nhãn).
 - Deploy guard đọc image bằng container không mạng, không quyền. Nó dùng `regex.jq`, có CI chứng minh trùng `track-regex.mjs`, nên máy chủ không cần node.
 - Wrapper giữ lại toàn bộ đầu ra khi có một dòng sai dạng. Đây là lớp chặn cuối, phòng trường hợp SQL sau này lỡ in một cột định danh.
+
+## Lượt 2 – 08/12/2026 (delta `a6bd8839..065dcb9e`)
+
+- Đối tượng: PR #209 @ `065dcb9e` (đã gộp #207 @ `1cb41aa0` và `main` @ `3f8dfa92`). Phản hồi OPS: báo cáo OPS mục 23.4–23.5.
+- SEC chạy lại trên bản `065dcb9e` (worktree tạm, máy SEC, macOS): `landing-events-daily.test.sh` 38/38, `landing-events-switch.test.sh` 21/21, `deploy-landing-route.test.sh` 12/12, `check-caddy-landing.sh` 131 ok / 0 FAIL (gồm 7 fixture allowlist và ca xoay tệp thật: 1 tệp xoay khớp `ROLLED_RE`, `aggregate.jq` đếm 6.000/6.000, 0 dòng lỗi).
+
+### L2.1 Thẻ của lượt 1
+
+| Thẻ | Kết quả | Căn cứ |
+|---|---|---|
+| OPS209-01 (Major) log thô sau `off` | **Đóng** | `landing-events-daily.sh` không còn thoát sớm khi `off`: cộng các ngày còn trong tệp mà chưa "done" (không ghi ngày 0), xóa tệp đã cộng, kể cả `events.log` khi `off`. Bước 7: trần cứng `find … -name 'events*' -mmin +10080 -delete` mỗi lần chạy, cả `on` lẫn `off` (khi `on` chỉ trừ `events.log` đang mở). `ops-check.sh landing_events` (AC5): FAIL khi có tệp > 7 ngày, hoặc `off` mà còn tệp > 48 giờ. `landing-events.sh off` nhắc giữ timer. Unit/timer và runbook 12.4 "Quay lui" bước 3–4 đã sửa đúng. Test có ca `off` + ngày chưa cộng, `off` + tệp 8 ngày (cả tệp có dòng không đọc được giờ). |
+| OPS209-02 (Major) tên tệp xoay thật | **Đóng** | `ROLLED_RE` nhận đuôi `(-[a-z]+)?`; test dùng tên `-size.log`, `-time.log.gz`. `check-caddy-landing.sh` mục 9 đọc `ROLLED_RE` từ chính script và so với tệp Caddy (digest đang ghim) xoay thật, nên lần nâng digest đổi cách đặt tên sẽ làm CI đỏ. Ghi chú: ca thật chỉ sinh đuôi `-size`; đuôi `-time` mới chứng minh bằng tên giả. Mẫu nhận mọi đuôi chữ thường nên SEC chấp nhận. |
+| OPS209-03 (Minor) tên tệp có mốc giờ | **Đóng** | `status`/`off` chỉ in số tệp, dung lượng, **ngày** của tệp cũ nhất (`events_summary`). Script cộng ngày, `ops-check` và ca CI xoay thật chỉ in số. Test `noname` kiểm đầu ra không có `events-20…`. Runbook bước 6 đã sửa. Rủi ro còn lại vẫn được SEC chấp nhận như lượt 1. |
+| OPS209-04 (Minor) test trong CI | **Đóng** | Xem L2.2. |
+| S1, S3 (Suggestion) | Để sau | OPS ghi ở 23.4. Không chặn. |
+| S2 (Suggestion, DATA) | Để sau | Đúng dặn: không sửa SQL chỉ vì việc này. |
+
+### L2.2 `ci.yml` (INV OK sửa ngày 08/12)
+
+- Diff chỉ gồm: 4 bước `run: bash product/infra/server/test/…` mới trong job `infra-scripts` (`guest-demographics`, `landing-events-daily`, `landing-events-switch`, `deploy-landing-route`) và 5 tệp thêm vào danh sách shellcheck.
+- **Không** đổi `permissions`, `secrets`, `env`, trigger, timeout, `release.yml`, cấu hình hay bước gitleaks. Trong khoảng `a6bd8839..065dcb9e` không có tệp `.github/` nào khác đổi.
+- `guest-demographics.test.sh` dùng `lib-devdb.sh`: Postgres dùng-xong-bỏ, mật khẩu sinh lúc chạy, không đọc secret của repo.
+- **Đạt.**
+
+### L2.3 FE-LP `1cb41aa0` (thẻ SEC FELP-S1, S2)
+
+- S1: chú thích `VISIT_COUNTING` (`src/lib/booking-request.ts`) nay ghi đúng: `data-track` có trong mọi bản build; chỉ module đếm và dòng `footer.counting` đi theo bản có trang quyền riêng tư. **Đóng.**
+- S2: `checkTracking` (`scripts/dist-checks.mjs`) đòi tệp được miễn có đúng 1 `sendBeacon(`, nhiều nhất 1 `fetch(`, không có chuỗi URL tuyệt đối hay `//` đứng đầu chuỗi. FE-LP báo đã thử chèn beacon thứ hai và check báo lỗi; unit + dist 402 pass, Playwright 173 pass. **Đóng.**
+- Câu C1, dòng chân trang và nhãn `2026-12-08` không đổi, nên duyệt chữ ngày 08/12 vẫn còn hiệu lực.
+
+### L2.4 Ghim SHA-256 báo cáo nhân khẩu học
+
+- Ở `065dcb9e`: `guest-demographics-monthly.sql` = `1ef0a605…4b5962`, `bin/guest-demographics.sh` = `bd55b0ea…c3ef`. Trùng ghim. `guest-demographics.sha256` trùng cả hai.
+- Hai tệp không đổi trong khoảng delta. **Ghim vẫn hiệu lực.**
+
+### L2.5 Phát hiện mới
+
+#### FB-R5-SEC-OPS209-S4
+- Mức độ: Suggestion
+- Vị trí: `landing-events-daily.sh` bước 7 (`! -name events.log` khi `on`); `ops-check.sh landing_events` (`keep_live`)
+- Vấn đề: khi `on` mà 7 ngày liền không có tín hiệu nào, Caddy không xoay `events.log`, nên tệp có thể giữ dòng cũ hơn 7 ngày. `ops-check` cũng bỏ qua `events.log` khi `on`, nên không báo. OPS đã ghi đây là giả định ở 23.5.
+- Vì sao chấp nhận: cần cả tuần không có lượt xem nào; các dòng đó đã được cộng mỗi ngày; tệp `0600` trong volume, không vào backup.
+- Đề xuất (OPS, lượt sau): khi `on`, nếu `events.log` có mtime > 7 ngày và mọi ngày trong tệp đã "done", làm rỗng tệp (`: > events.log`). Caddy mở tệp ở chế độ append nên vẫn ghi tiếp đúng. Không cần làm trước khi bật.
+- Trạng thái: Open
+
+### L2.6 Kết luận lượt 2
+
+- **Đạt** (0 Blocker, 0 Major, 0 Minor mở; Suggestion mở: S1, S2, S3, S4).
+- **`landing-events.sh on` trên production: được phép**, sau khi QA trên staging đạt (staging luôn `off`) và đủ điều kiện trước của runbook 12.4. Cụ thể: INV OK production; bundle `infra/` của staging và production đã làm mới; nhãn `2026-12-08` đã đăng bằng `publish-privacy-notice.sh --apply`; volume do image mới tạo (điều kiện f).
+- Từ bước 5, timer `ottimo-landing-events@ottimo-prod.timer` phải **luôn enabled**, kể cả sau `off`, cho tới khi `status` báo `events files: none`.
+- Mỗi lần chạy báo cáo nhân khẩu học trên production vẫn cần INV cho phép trong chat. Sửa bất kỳ byte nào của SQL hoặc wrapper thì SEC phải review và ghim lại.
+
+Dòng decision-log SEC đề nghị ORC ghi:
+- 08/12 – SEC review lượt 2 OPS PR #209 @ `065dcb9e`: **Đạt**. Đóng OPS209-01..04, FELP-S1/S2. Ghim SHA `1ef0a605…` / `bd55b0ea…` còn hiệu lực. `ci.yml` chỉ thêm bước. Cho phép `landing-events.sh on` trên production sau QA staging và các điều kiện runbook 12.4; timer cộng ngày luôn bật tới khi `/data/events` rỗng.
