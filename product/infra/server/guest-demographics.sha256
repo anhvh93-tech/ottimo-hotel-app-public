@@ -1,0 +1,4 @@
+# SEC pins (FB-INV-014 part 2, SEC-on-ops-pr-209.md 08/12/2026): SQL = DATA 7ff88b32, wrapper = OPS PR #209 @ a6bd8839.
+# Any change to either file needs a new SEC review and new pins (bin/guest-demographics.sh refuses on mismatch).
+1ef0a605a4247f5b7f7baefd4b6b989257563347852d82a28e9035c20e4b5962  guest-demographics-monthly.sql
+bd55b0ea24a2f3c6cc0cbbabc40815d6edda727a2cf35ca132e5e13ac8d5c3ef  bin/guest-demographics.sh
