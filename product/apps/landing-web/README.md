@@ -68,6 +68,15 @@ Astro 7: khi không chạy trong terminal (script, agent), `astro dev` tự ch�
 - Chính sách ở dài hạn (FAQ `faq-policy`): số liệu (cọc 1 tháng, tối thiểu 1 tháng, điện 4.000 đ/kWh, nước 25.000 đ/m³, chốt số cuối tháng, thanh toán chậm nhất ngày 5, phí dọn thêm theo hạng) nằm ở `site.json` `longStay`; `copy.test.ts` kiểm câu chữ 5 ngôn ngữ khớp `site.json`. Đổi giá điện/nước/dọn phòng = đổi `site.json` **và** câu FAQ cùng lúc.
 - Thông báo xử lý dữ liệu: một version chung 5 ngôn ngữ (`content/privacy.ts`, nhãn tạm – SEC chốt); trang có `<meta name="ottimo-notice-version">` + `data-notice-version` để OPS đọc.
 
+## FB-INV-014 (R5): đếm lượt truy cập ẩn danh C+
+
+- Một nguồn: `src/lib/track-allowlist.json` (cặp `event × pos`, `langs`, `srcs`, `devs`). Regex route Caddy **sinh** từ đó: `node scripts/track-regex.mjs` (in regex), `node scripts/track-regex.mjs --check ../../infra/caddy/Caddyfile.landing` (so từng ký tự; OPS gọi trong `check-caddy-landing.sh`). Đổi slug hạng phòng = đổi JSON + chữ + Caddyfile cùng PR (test kiểm slug JSON = `rooms.items[].slug`).
+- Module `src/scripts/track.ts` (nạp qua `components/Track.astro`, alias `@track`): `POST /e/1/<event>/<pos>/<lang>/<src>/<dev>` cùng origin bằng `sendBeacon(url)` không dữ liệu (dự phòng `fetch` keepalive, không credentials, không thân). Không cookie, không storage; chống trùng trong bộ nhớ lượt tải. Không gửi khi GPC bật hoặc `navigator.webdriver`. Không có công tắc nào khác trong bundle (`checkTracking` cấm chuỗi kiểu `addInitScript`, `__TRACK`).
+- Chỉ đóng gói khi build có trang thông báo xử lý dữ liệu (câu đếm C1 nằm trong đó): `VISIT_COUNTING = PRIVACY_PAGE_PUBLISHED && !BOOKING_FORM_PREVIEW` (`lib/booking-request.ts`). Cùng điều kiện cho dòng chân trang `footer.counting`. Bản duyệt form không có module.
+- Bật/tắt thật là việc máy chủ: biến `LANDING_EVENTS` của `Caddyfile.landing` (OPS, mặc định `off` = 204 và không ghi log). Thứ tự phát hành: deploy (`off`) → `publish-privacy-notice.sh --apply` nhãn mới → `on` (DATA-spec C3).
+- Gắn vị trí: `data-track="<event>:<pos>"` trên phần tử bấm; thẻ phòng dùng `data-room`, nút ảnh dùng `data-gallery-open`; `<body data-track-page>` = `home`/`privacy`/`notfound`. Thêm một link liên hệ, Maps, Facebook hay link tới `#book` mà thiếu `data-track` → `checkTracking` đỏ.
+- E2E: `product/tests/e2e/landing/counting.landing.spec.ts` (bản `dist-booking-live`; `serve.mjs` trả 204 cho route hợp lệ như Caddy). Chỉ test mới ghi đè `navigator.webdriver` bằng `addInitScript`.
+
 ## Kiểm tự động
 
 - `src/styles/brand.test.ts` – bảng màu, không mã màu cứng/`rgb()`/màu theo tên, tokens và fonts không cũ.

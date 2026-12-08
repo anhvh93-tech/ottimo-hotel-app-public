@@ -4,6 +4,7 @@ import type { components } from '../../../../packages/api-client/src/generated/o
 import { INTL_LOCALE, type Lang } from '../lib/langs';
 import type { EstimateStrings } from './booking-strings/types';
 import { fxLines, type FxQuote } from './fx';
+import { refHostOf, utmOf } from './source';
 
 /**
  * OpenAPI 0.3.9-draft (LP-v2) adds to `WebsiteBookingRequestInput`: `locale` ∈ `LandingLocale` (en, vi, ko, zh, ru) and
@@ -95,34 +96,8 @@ export function overCapacity(capacity: number | null, adults: number, children: 
   return capacity !== null && adults + children > capacity;
 }
 
-/**
- * UTM of the page URL (WebsiteUtm): lower case, characters outside [a-z0-9._-] → "-", at most 64, empty dropped.
- * Read from the address bar only – no cookie, no storage.
- */
-export function utmOf(search: string): NonNullable<BookingInput['utm']> {
-  const q = new URLSearchParams(search);
-  const out: Record<string, string> = {};
-  for (const k of ['source', 'medium', 'campaign'] as const) {
-    const v = (q.get(`utm_${k}`) ?? '')
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]/g, '-')
-      .slice(0, 64);
-    if (v && /[a-z0-9]/.test(v)) out[k] = v;
-  }
-  return out;
-}
-
-/** Host of the referrer when it is another site (refHost), never a path or query; own site → undefined. */
-export function refHostOf(referrer: string, ownHost: string): string | undefined {
-  try {
-    const host = new URL(referrer).hostname.toLowerCase();
-    if (!host || host === ownHost.toLowerCase() || !/^[a-z0-9.-]{1,100}$/.test(host))
-      return undefined;
-    return host;
-  } catch {
-    return undefined;
-  }
-}
+// utmOf / refHostOf live in source.ts, shared with the visit counting module (FB-INV-014).
+export { refHostOf, utmOf };
 
 export interface FormValues {
   /** Move-in date (FB-INV-010: the landing sells long stays only – no by-the-night dates). */

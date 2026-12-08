@@ -54,6 +54,7 @@ describe('robots.txt and JSON-LD', () => {
     const prod = robotsTxt(true, 'https://ottimo.vn');
     expect(prod).toContain('Allow: /\n');
     expect(prod).toContain('Disallow: /v1/\n');
+    expect(prod).toContain('Disallow: /e/\n'); // FB-INV-014 counting route
     expect(prod).toContain('Sitemap: https://ottimo.vn/sitemap-index.xml');
   });
 

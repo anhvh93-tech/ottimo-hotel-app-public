@@ -1,0 +1,21 @@
+# FB-INV-014: daily count of the anonymous /e/1/… signals of ottimo.vn (infra/server/bin/landing-events-daily.sh,
+# DATA spec B1). PRODUCTION ONLY (SEC FB-R3-SEC-DATA-07): enabled as ottimo-landing-events@ottimo-prod.timer at step 5
+# of the enabling runbook (infra/server/README.md 12.4), never on staging. The script refuses any stack other than
+# APP_ENV=production. Keep the timer ENABLED after `landing-events.sh off` until /data/events is empty: with the switch
+# off the script still counts the days left in the files, removes them and applies the 7-day cap (SEC
+# FB-R5-SEC-OPS209-01) – Caddy no longer cleans anything then. bad_line > 0 → exit 1 = unit failed + ottimo-alert.
+[Unit]
+Description=OTTIMO landing events: count yesterday (Vietnam day) of /opt/%i
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=ottimo
+Group=ottimo
+Environment=OTTIMO_HOME=/opt/%i
+ExecStart=/opt/%i/infra/server/bin/landing-events-daily.sh
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+Nice=10

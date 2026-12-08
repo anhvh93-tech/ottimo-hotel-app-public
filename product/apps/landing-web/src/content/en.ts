@@ -348,6 +348,7 @@ export const en: Copy = {
     links: 'OTTIMO links',
     place: 'Da Lat · Viet Nam',
     privacy: 'Privacy notice',
+    counting: 'No cookies. Visits are counted as daily totals only.',
     operator: 'Operated by',
     taxCode: 'Tax code',
   },

@@ -17,6 +17,14 @@
 #                       LANDING_BASE_URL is set there. The price block also needs the Desk switch public_show_prices.
 #   LANDING_API_UPSTREAM  default api:3000 (the landing container joins the stack's `edge` network at LANDING_IP, which
 #                       the api trusts as a proxy next to WEB_IP – docker-compose.prod.yml TRUST_PROXY)
+#   LANDING_EVENTS      on | off (default off). FB-INV-014 anonymous counting C+ (ESC-034 = C; DATA spec
+#                       rounds/round-05/fb-inv-014/DATA-spec.md A1–A5; SEC SEC-on-web-analytics.md 3a + cards 01–08,
+#                       SEC-on-fb-inv-014-spec.md 5 rows 1, 2, 5–9, card R5-06). Selects the snippet
+#                       landing_events_<value> below – any other value stops Caddy at start (deploy-landing.sh and
+#                       landing-events.sh refuse it before). off = every /e/* → 204, not logged, NO events logger (no
+#                       file is ever created – staging). on = only production, and only through
+#                       infra/server/bin/landing-events.sh on (it refuses while the running privacy pages are not the
+#                       published notice version or the counting footer line is missing – SEC FB-R5-SEC-DATA-05).
 # Access (/run/secrets/landing_access, written by infra/server/bin/init-secrets.sh): production = no restriction and
 # no X-Robots-Tag; staging = basic auth (password only on the server, root-only) + X-Robots-Tag noindex (SEC ARC-10
 # point 4: the preview looks exactly like the real site, so noindex alone is not enough).
@@ -63,19 +71,95 @@
 }
 
 # Same masking as the app sites (SR-LOG-02/03): no query string (utm_* included – ADR-014 1.4), no header, IP /24.
+# The body is shared: the www site imports access_log (one unnamed logger), the main site names its logger `main`
+# (FB-INV-014: a site with two loggers needs both named – SEC FB-R3-SEC-DATA-01).
+(access_log_body) {
+	output stdout
+	format filter {
+		wrap json
+		fields {
+			request>uri regexp "\?.*$" "?[q]"
+			request>headers delete
+			resp_headers delete
+			request>remote_ip ip_mask 24 48
+			request>client_ip ip_mask 24 48
+		}
+	}
+}
 (access_log) {
 	log {
-		output stdout
+		import access_log_body
+	}
+}
+
+# ── FB-INV-014 anonymous counting C+ (LANDING_EVENTS, header of this file) ──
+# off (default, staging): /e/* answers 204 without body and is never logged; no second logger exists, so no file.
+(landing_events_off) {
+	handle /e/* {
+		log_skip
+		header Cache-Control "no-store"
+		respond 204
+	}
+}
+# on (production only, bin/landing-events.sh on):
+#  - logger `events` writes a FILE on the landing-events volume (/data/events, 0600 – never stdout: Docker/journald
+#    would add a precise timestamp), with IP, port, headers, TLS, duration, response headers and user id deleted, the
+#    query cut, and the time truncated to the HOUR in UTC (SEC FB-R3-SEC-DATA-02). Raw lines live 7 days at most
+#    (roll_keep_for 168h, ≤ 10 × 10 MiB); bin/landing-events-daily.sh removes a rolled file sooner once its days are
+#    counted (FB-R3-SEC-DATA-06). The site sets `log_name main`; ONLY the valid route below switches to `events`
+#    (FB-R3-SEC-DATA-01: with two loggers and no log_name, Caddy sends every request to the last one).
+#  - a signal is valid when ALL hold (DATA A1/A5, SEC FB-R3-SEC-DATA-05, FB-R5-SEC-DATA-06): POST; path = the
+#    anchored allowlist regex (generated from infra/server/landing-events/track-allowlist.json by regex.jq – CI
+#    compares them character by character); the RAW request target is exactly /e/1 + five [a-z0-9_-] segments (no
+#    query, no bare "?", no %-escape, no dot segment – path_regexp sees the decoded path, the log and the daily script
+#    the raw one); no body (Content-Length 0; absent only over
+#    HTTP/2+ – Go hides Transfer-Encoding from the header map, so an HTTP/1.x request without Content-Length, i.e.
+#    chunked, is refused; browsers send Content-Length: 0 for a POST without body); Sec-Fetch-Site absent or same-origin;
+#    Origin absent or https://<LANDING_HOST>.
+#  - valid → 204, logged in `events` – except with Sec-GPC: 1 → 204, not logged (ADR-014 6.1).
+#  - anything else under /e/ → 404, not logged anywhere (respond, not error: no handle_errors, no error log).
+(landing_events_on) {
+	log events {
+		output file /data/events/events.log {
+			mode 0600
+			roll_interval 24h
+			roll_keep_for 168h
+			roll_size 10MiB
+			roll_keep 10
+		}
 		format filter {
-			wrap json
+			wrap json {
+				time_format "2006-01-02T15Z07:00"
+			}
 			fields {
-				request>uri regexp "\?.*$" "?[q]"
+				request>remote_ip delete
+				request>client_ip delete
+				request>remote_port delete
 				request>headers delete
+				request>tls delete
+				request>uri regexp "\?.*$" ""
 				resp_headers delete
-				request>remote_ip ip_mask 24 48
-				request>client_ip ip_mask 24 48
+				duration delete
+				user_id delete
 			}
 		}
+	}
+	@event {
+		method POST
+		path_regexp ^/e/1/(pv|sec|plan|room|gallery|zalo|call|whatsapp|telegram|viber|email|facebook|map|addr|lang|faq|form_start)/(home|privacy|notfound|why|rooms|amenities|location|book|faq|contact|hero|header|menu|sticky|footer|suggest|standard-studio-city-view|standard-studio-garden-view|premium-one-bedroom-1|signature-two-bedrooms|q[1-9]|q1[0-2])/(en|vi|ko|zh|ru)/(google|facebook|zalo|instagram|qr|other|direct|self)/(m|d)$
+		expression `{http.request.orig_uri}.matches('^/e/1(/[a-z0-9_-]{1,40}){5}$') && {http.request.header.Content-Length} in ['', '0'] && ({http.request.header.Content-Length} == '0' || !{http.request.proto}.startsWith('HTTP/1')) && {http.request.header.Sec-Fetch-Site} in ['', 'same-origin'] && {http.request.header.Origin} in ['', 'https://{$LANDING_HOST}']`
+	}
+	handle @event {
+		@gpc header Sec-GPC 1
+		log_skip @gpc
+		log_name events
+		header Cache-Control "no-store"
+		respond 204
+	}
+	handle /e/* {
+		log_skip
+		header Cache-Control "no-store"
+		respond 404
 	}
 }
 
@@ -122,7 +206,12 @@
 }
 
 {$LANDING_HOST} {
-	import access_log
+	# Logger `main` = the masked access log on stdout, the default of this site (log_name, before every route); only the
+	# valid /e/ route of landing_events_on switches a request to `events` (SEC FB-R3-SEC-DATA-01).
+	log main {
+		import access_log_body
+	}
+	log_name main
 	# staging: basic_auth + X-Robots-Tag; production: nothing (see header of this file)
 	import /run/secrets/landing_access
 	root * /srv/landing
@@ -139,6 +228,9 @@
 	}
 
 	import landing_headers
+
+	# FB-INV-014 /e/1/… counting signals: snippet landing_events_on or landing_events_off (LANDING_EVENTS, default off).
+	import landing_events_{$LANDING_EVENTS:off}
 
 	# /en, /en/… → same path without /en (typed links); /book/ → the form on the home page (ADR-014 1.4, 17/10).
 	redir /en / 301

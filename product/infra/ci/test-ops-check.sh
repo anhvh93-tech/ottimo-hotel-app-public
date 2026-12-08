@@ -27,6 +27,8 @@ cp "$src" "$T/bin/ops-check.sh"
 cat > "$T/bin/dc" <<'STUB'
 #!/usr/bin/env bash
 # stub: `dc exec -T postgres sh -c '<psql>'` – keep the SQL, answer FAKE_COUNT or fail
+# FB-INV-014 landing_events: `dc --profile landing exec -T landing sh -c …` runs here on stand-in directories.
+if [ "$1 $2 $3 $4 $5" = "--profile landing exec -T landing" ]; then shift 5; exec "$@"; fi
 [ "$1 $2 $3" = "exec -T postgres" ] || { echo "stub dc: unexpected $*" >&2; exit 9; }
 printf '%s\n' "$*" > "$OTTIMO_HOME/last.cmd"
 # psql_ro sends the 2-line guard first: kept apart, so last.sql is the check's own SQL.
@@ -519,6 +521,37 @@ role_escape_re='SET[[:space:]]+((LOCAL|SESSION)[[:space:]]+)?ROLE|RESET[[:space:
 if hits=$(grep -vE '^[[:space:]]*#' "$here/../server/bin/ops-check.sh" | grep -inE "$role_escape_re"); then
   fail=$((fail + 1)); echo "FAIL ops-check.sh contains a role reset / READ WRITE statement: $hits"
 else pass=$((pass + 1)); echo "ok   ops-check.sh has no SET/RESET ROLE, SESSION AUTHORIZATION, set_config('role'), READ WRITE (P404R1-S1)"; fi
+
+# ── FB-INV-014 landing_events (DATA AC5, SEC FB-R5-SEC-OPS209-01/-03, ARC FB-R5-ARC-OPS-209-02/-11): raw /e/ files
+# ≤ 7 days, ≤ 48 h after `off`, the counting module never without its /e/1/ route; counts only, never a file name.
+LEV="$T/levents" LSRV="$T/lsrv"
+le_reset() { # LANDING_EVENTS module(0|1) route(0|1)
+  rm -rf "$LEV" "$LSRV" "$T/home/infra"; mkdir -p "$LEV" "$LSRV" "$T/home/infra/caddy"
+  envfile "LANDING_EVENTS=$1"$'\n'; echo landing-v-test > "$T/home/state/landing_tag"; rm -f "$T/home/state/ops-check/landing_events"
+  [ "$2" -eq 0 ] || printf 'navigator.sendBeacon(`/e/1/${a}`)\n' > "$LSRV/track.js"
+  if [ "$3" -eq 1 ]; then printf '\t\tpath_regexp ^/e/1/(pv)/(home)/(en)/(direct)/(d)$\n' > "$T/home/infra/caddy/Caddyfile.landing"
+  else printf '# no route\n' > "$T/home/infra/caddy/Caddyfile.landing"; fi
+}
+le_aged() { touch -t "$(jq -nr --argjson d "$1" 'now - $d * 3600 | strftime("%Y%m%d%H%M")')" "$2"; }   # mtime N hours ago
+LE_ENV=(OPS_CHECK_EVENTS_DIR="$LEV" OPS_CHECK_LANDING_SRV="$LSRV")
+le_reset on 1 1; echo x > "$LEV/events.log"; echo x > "$LEV/events-2026-12-01T00-00-00.000-size.log.gz"
+CHECK=landing_events run "landing_events: on, fresh files, module + route -> ok" 0 '^ok   landing_events: counting on, 2 raw events file\(s\), none older than 7 days, counting module with its /e/1/ route$' "${LE_ENV[@]}"
+le_aged 200 "$LEV/events-2026-12-01T00-00-00.000-size.log.gz"
+CHECK=landing_events run "landing_events: a rolled file > 7 days -> FAIL (AC5), no file name" 1 '^FAIL landing_events: 1 raw events file\(s\) not written for more than 7 days' "${LE_ENV[@]}"
+grep -q 'events-2026' <<<"$(env -i PATH="$PATH" HOME="$T" OTTIMO_HOME="$T/home" "${LE_ENV[@]}" bash "$T/bin/ops-check.sh" landing_events 2>&1 || true)" \
+  && { fail=$((fail + 1)); echo "FAIL landing_events prints a file name"; } || { pass=$((pass + 1)); echo "ok   landing_events: no file name in the output (SEC OPS209-03)"; }
+rm "$LEV/events-2026-12-01T00-00-00.000-size.log.gz"; le_aged 200 "$LEV/events.log"
+CHECK=landing_events run "landing_events: on, live events.log idle 8 days -> ok (held by Caddy)" 0 '^ok   landing_events: counting on, 1 raw' "${LE_ENV[@]}"
+le_reset off 1 1; echo x > "$LEV/events.log"; le_aged 50 "$LEV/events.log"
+CHECK=landing_events run "landing_events: off, a file > 48 h -> FAIL (timer must stay enabled)" 1 '^FAIL landing_events: counting is off but 1 raw events file\(s\) are older than 48 h' "${LE_ENV[@]}"
+le_aged 20 "$LEV/events.log"
+CHECK=landing_events run "landing_events: off, a file of 20 h -> ok" 0 '^ok   landing_events: counting off, 1 raw' "${LE_ENV[@]}"
+le_reset off 1 0
+CHECK=landing_events run "landing_events: counting module without the /e/1/ route -> FAIL (ARC 209-11)" 1 '^FAIL landing_events: the running landing ships the counting module but the mounted Caddyfile.landing has no /e/1/ route' "${LE_ENV[@]}"
+le_reset off 0 0
+CHECK=landing_events run "landing_events: no module, no route, no file -> ok" 0 '^ok   landing_events: counting off, 0 raw events file\(s\), none older than 7 days$' "${LE_ENV[@]}"
+rm -f "$T/home/state/landing_tag"
+CHECK=landing_events run "landing_events: no landing deployed -> ok" 0 '^ok   landing_events: no landing deployed$' "${LE_ENV[@]}"
 
 echo "test-ops-check: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

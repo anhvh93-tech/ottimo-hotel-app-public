@@ -24,6 +24,9 @@ const PORT = Number(arg('--port', process.env.LANDING_PORT ?? 5186));
 // Same headers as ADR-014 1.4 (apps/landing-web/scripts/headers.mjs – keys starting with "$" are notes).
 const { securityHeaders } = await import(pathToFileURL(path.join(app, 'scripts/headers.mjs')).href);
 const SECURITY = securityHeaders({ apiOrigin: arg('--api-origin', null) });
+// Counting route regex generated from apps/landing-web/src/lib/track-allowlist.json (same as Caddyfile.landing).
+const { trackRegex } = await import(pathToFileURL(path.join(app, 'scripts/track-regex.mjs')).href);
+const TRACK_RE = new RegExp(trackRegex());
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -92,6 +95,18 @@ createServer((req, res) => {
     urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
   } catch {
     res.writeHead(400, SECURITY).end();
+    return;
+  }
+  // Visit counting C+ (FB-INV-014, DATA-spec A2/A5): like Caddyfile.landing – POST, the generated regex, no query, empty
+  // body → 204 no-store, nothing else on /e/ (404). Nothing is logged here; the tests read the requests in the browser.
+  if (urlPath.startsWith('/e/')) {
+    const raw = req.url ?? '';
+    const ok =
+      req.method === 'POST' &&
+      TRACK_RE.test(raw) &&
+      (req.headers['content-length'] ?? '0') === '0' &&
+      !req.headers['transfer-encoding'];
+    res.writeHead(ok ? 204 : 404, { ...SECURITY, 'Cache-Control': 'no-store' }).end();
     return;
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {

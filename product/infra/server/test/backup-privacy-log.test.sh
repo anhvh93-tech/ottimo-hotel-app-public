@@ -94,5 +94,19 @@ if [ "$rc" -ne 0 ] && grep -qE 'FAIL: (psql did not start|no snapshot from psql|
   ok "4 psql dies at once → clear FAIL line, no 'unbound variable'"
 else ko "4 psql dead (rc=$rc)"; echo "$out"; fi
 
+# FB-INV-014: the daily counting totals (state/landing-events/*.csv + done list) go into landing-daily-<stamp>.tar.age;
+# nothing else of that directory (temp files) and never a raw events log.
+rm -rf "$T/backups"; mkdir -p "$T/backups" "$T/home/state/landing-events/.tmp.x"
+printf 'date,event,pos,lang,src,dev,count\n2026-11-15,pv,home,en,direct,d,2\n' > "$T/home/state/landing-events/landing-daily.csv"
+printf 'date,flag,value,baseline\n' > "$T/home/state/landing-events/landing-daily-flags.csv"
+printf '2026-11-15\n' > "$T/home/state/landing-events/landing-daily-done.txt"
+echo raw > "$T/home/state/landing-events/.tmp.x/stream"
+out=$(bk) && rc=0 || rc=$?
+f=$(find "$T/backups" -name 'landing-daily-*.tar.age' | head -n 1)
+if [ "$rc" -eq 0 ] && [ -n "$f" ] && [ "$(tar -tf "$f" | sort | tr '\n' ' ')" = "landing-daily-done.txt landing-daily-flags.csv landing-daily.csv " ] \
+  && (cd "$T/backups" && sha256sum -c "$(basename "$f").sha256" >/dev/null); then
+  ok "5 landing-events totals → $(basename "$f"): the three files only, valid checksum"
+else ko "5 landing totals (rc=$rc)"; echo "$out"; fi
+
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

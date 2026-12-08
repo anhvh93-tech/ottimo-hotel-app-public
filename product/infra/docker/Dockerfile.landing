@@ -30,15 +30,22 @@ RUN pnpm --filter @ottimo/landing-web build && pnpm --filter @ottimo/landing-web
     && chmod -R u=rwX,go=rX apps/landing-web/dist
 
 FROM caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f AS runtime
+# /data/events (FB-INV-014): mount point of the landing-events volume, 0700 of the container user – a new named volume
+# copies this owner and mode, so Caddy (uid 10001, read-only root) can write its 0600 events file there.
 # Unprivileged like the app web image (Dockerfile.web): no file capability, binds 80/443 through the namespaced sysctl.
 RUN apk add --no-cache libcap \
     && setcap -r /usr/bin/caddy \
     && apk del libcap \
     && mkdir -p /home/caddy/data /home/caddy/config \
-    && chown -R 10001:10001 /home/caddy
+    && chown -R 10001:10001 /home/caddy \
+    && install -d -m 0700 -o 10001 -g 10001 /data/events
 ENV XDG_DATA_HOME=/home/caddy/data \
     XDG_CONFIG_HOME=/home/caddy/config
 COPY --from=build /repo/apps/landing-web/dist /srv/landing
+# FB-INV-014 (ARC FB-R5-ARC-OPS-209-04): the counting allowlist this image was built with, OUTSIDE /srv (never served).
+# deploy-landing.sh compares it byte for byte with the server bundle's infra/server/landing-events/track-allowlist.json
+# before switching: a new room slug in the image with an old bundle (old Caddy route) is refused, not silently 404.
+COPY --from=build --chmod=0444 /repo/apps/landing-web/src/lib/track-allowlist.json /usr/share/ottimo/track-allowlist.json
 USER 10001:10001
 RUN find /srv -type d | while IFS= read -r d; do [ -r "$d" ] && [ -x "$d" ] || { echo "not readable by uid 10001: $d" >&2; exit 1; }; done \
     && find /srv -type f | while IFS= read -r f; do [ -r "$f" ] || { echo "not readable by uid 10001: $f" >&2; exit 1; }; done

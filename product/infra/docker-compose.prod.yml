@@ -316,12 +316,17 @@ services:
       # default off = every /v1/* is 404 on the landing origin.
       LANDING_PUBLIC_API: ${LANDING_PUBLIC_API:-off}
       LANDING_API_UPSTREAM: api:3000
+      # FB-INV-014 anonymous counting /e/1/… (Caddyfile.landing): off (default) = /e/* 204, nothing logged, no file;
+      # on = production only, switched by infra/server/bin/landing-events.sh (checks the published notice first).
+      LANDING_EVENTS: ${LANDING_EVENTS:-off}
     # staging: basic auth + noindex; production: empty (init-secrets.sh writes it from APP_ENV)
     secrets: [landing_access]
     volumes:
       - ./caddy/Caddyfile.landing:/etc/caddy/Caddyfile:ro
       - landingdata:/home/caddy/data
       - landingconfig:/home/caddy/config
+      # FB-INV-014 events file (0600, container user; raw lines ≤ 7 days, never in a backup). The root stays read_only.
+      - landing-events:/data/events
     # `edge` (fixed LANDING_IP, trusted by the api next to WEB_IP) only to reach api:3000 for the form; no blob, no db.
     networks:
       landing: {}
@@ -382,6 +387,9 @@ volumes:
   # Landing certificates (ottimo.vn / www) – must persist like caddydata.
   landingdata:
   landingconfig:
+  # FB-INV-014 raw /e/ signals of the landing (≤ 7 days – Caddyfile.landing roll_keep_for; read and pruned by
+  # bin/landing-events-daily.sh). NOT backed up; the daily CSV totals live in state/landing-events/ and are.
+  landing-events:
 
 # Non-swarm compose bind-mounts these files read-only at /run/secrets/<name>; their owner/mode on the host is what
 # the container sees (infra/server/bin/init-secrets.sh: api/worker/migrate/seed files uid 1000, postgres files uid 70).

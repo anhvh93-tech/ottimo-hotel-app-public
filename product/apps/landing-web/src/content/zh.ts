@@ -338,6 +338,7 @@ export const zh: Copy = {
     links: 'OTTIMO 链接',
     place: '大叻 · 越南',
     privacy: '隐私声明',
+    counting: '本网站不使用 Cookie，访问量仅按每日总数统计。',
     operator: '运营方',
     taxCode: '税号',
   },
