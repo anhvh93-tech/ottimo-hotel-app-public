@@ -42,6 +42,10 @@ RUN apk add --no-cache libcap \
 ENV XDG_DATA_HOME=/home/caddy/data \
     XDG_CONFIG_HOME=/home/caddy/config
 COPY --from=build /repo/apps/landing-web/dist /srv/landing
+# FB-INV-014 (ARC FB-R5-ARC-OPS-209-04): the counting allowlist this image was built with, OUTSIDE /srv (never served).
+# deploy-landing.sh compares it byte for byte with the server bundle's infra/server/landing-events/track-allowlist.json
+# before switching: a new room slug in the image with an old bundle (old Caddy route) is refused, not silently 404.
+COPY --from=build --chmod=0444 /repo/apps/landing-web/src/lib/track-allowlist.json /usr/share/ottimo/track-allowlist.json
 USER 10001:10001
 RUN find /srv -type d | while IFS= read -r d; do [ -r "$d" ] && [ -x "$d" ] || { echo "not readable by uid 10001: $d" >&2; exit 1; }; done \
     && find /srv -type f | while IFS= read -r f; do [ -r "$f" ] || { echo "not readable by uid 10001: $f" >&2; exit 1; }; done

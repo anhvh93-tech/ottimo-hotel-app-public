@@ -914,10 +914,51 @@ Chỉ làm trong repo. Không vào máy chủ, không deploy.
 - [GIẢ ĐỊNH] Trình duyệt gửi `Content-Length: 0` cho `sendBeacon`/`fetch` POST không thân qua HTTP/1.1. Qua HTTP/2 không bắt buộc. QA E2E xác nhận.
 - [GIẢ ĐỊNH] `spike` khi trung vị 7 ngày = 0: mọi tổng > 0 đều gắn cờ.
 
-### 23.4 Chưa làm / còn mở
-- `landing-events-weekly` (B3, E2 việc 5) và đếm `website_booking_request` theo ngày (E2 việc 6): chưa có trong gói này.
-- Kiểm "không có log thô > 7 ngày" trong `ops-check.sh` (AC5): chưa làm. Hiện chỉ dựa vào `roll_keep_for` và việc xóa sau khi cộng.
-- Cờ `dominant_pv` (SEC S1) chưa làm, chờ DATA nhận.
-- CI: 4 test mới (`landing-events-daily`, `landing-events-switch`, `guest-demographics`, `deploy-landing-route`) **chưa có bước trong `ci.yml`**, vì sửa CI cần INV OK. Phần Caddy + aggregate.jq chạy trong `check-caddy-landing.sh`, bước CI này đã có sẵn.
-- SEC ghim SHA của SQL + wrapper trước lần chạy production đầu tiên.
-- Runbook 12.4 dùng nhãn `2026-12-08` (SEC duyệt 08/12). ORC giữ thứ tự gộp: PR OPS trước hoặc cùng #207, không tag `landing-v*` trước khi route chạy thật.
+### 23.4 Chưa làm / còn mở (cập nhật sau review #209)
+- `landing-events-weekly` (B3, E2 việc 5) và đếm `website_booking_request` theo ngày (E2 việc 6): **chưa làm**. Theo ARC 209-07, đây là việc tiếp theo, phải xong trước thứ Hai đầu tiên sau khi bật `on`. PO ghi vào backlog với mốc đó.
+- ~~AC5 trong `ops-check.sh`~~: đã làm (23.5).
+- ~~`dominant_pv`~~: đã làm (23.5).
+- ~~4 test chưa có trong CI~~: đã nối (23.5, INV OK 08/12).
+- ~~SEC ghim SHA~~: SEC đã ghim @ `a6bd8839`. `bin/guest-demographics.sh` và SQL **không đổi** trong lượt sửa này; sha256 vẫn trùng `1ef0a605…` / `bd55b0ea…`.
+- Runbook 12.4 dùng nhãn `2026-12-08` (SEC duyệt 08/12). ORC giữ thứ tự gộp: gộp một lần qua #209 (đã chứa #207 @ `1cb41aa0`). Không tag `landing-v*` trước khi route chạy thật.
+- Chưa làm (gợi ý, không bắt buộc): ARC 209-09 (`Empty.astro` thay `NoBookingForm.astro` cho alias `@track` – phần FE-LP), ARC 209-10 (sinh bản chép allowlist lúc đóng gói bundle), SEC OPS209-S1 (tìm câu C1 KO/ZH/RU), SEC OPS209-S3 (gọi `landing-events.sh on --check-only` sau deploy khi đang `on`).
+
+### 23.5 Phản hồi review PR #209 (ARC-on-ops-pr-209.md, SEC-on-ops-pr-209.md) – 08/12
+Nhánh đã gộp `origin/r5-fb-inv-014-fe-lp` @ `1cb41aa0` và `origin/main` (gồm #208). Chỉ merge, không rebase.
+
+| Thẻ | Mức | Trạng thái | Đã làm |
+|---|---|---|---|
+| ARC 209-01 chạy lại xóa mất số | Major | Đã sửa | Lượt timer không bao giờ đếm lại ngày đã "done". `--date` trên ngày đã done: không còn tệp nào chứa ngày đó ⇒ giữ CSV, log "raw lines gone", thoát 0; đếm được ít hơn CSV ⇒ từ chối, giữ CSV, báo động, thoát 1; `--force` mới thay. Test: 3 ca. |
+| ARC 209-02 + SEC OPS209-01 log thô sau `off` | Major | Đã sửa | Script chạy cả khi `off`: cộng các ngày còn trong tệp mà chưa cộng (không ghi ngày 0), xóa tệp đã cộng, kể cả `events.log`. Trần cứng mỗi lần chạy: xóa mọi `events*` có mtime > 7 ngày, trừ `events.log` lúc đang `on` (Caddy giữ tệp mở). `ops-check.sh landing_events` (AC5): FAIL khi có tệp > 7 ngày, hoặc `off` mà còn tệp > 48 giờ. `landing-events.sh off` in số tệp còn lại và nhắc giữ timer. Chú thích unit và timer ghi rõ timer luôn enabled tới khi `/data/events` rỗng. Runbook 12.4: sửa bước quay lui 3–4 và câu "tự hết hạn". Test: `off` + ngày chưa cộng ⇒ cộng rồi xóa; `off` + tệp 8 ngày ⇒ xóa; `on` ⇒ `events.log` cũ không bị xóa. |
+| SEC OPS209-02 tên tệp xoay thật | Major | Đã sửa | `ROLLED_RE` nhận đuôi lý do `(-[a-z]+)?`. Test dùng tên thật `…-size.log`, `…-time.log.gz`. `check-caddy-landing.sh` mục 9: Caddyfile chỉ đổi `roll_size 1MiB`, bắn 6.000 tín hiệu (`curl --parallel`, HTTP/2). Kiểm 2 điều: mọi tệp Caddy thật xoay ra khớp `ROLLED_RE` đọc từ chính script; `aggregate.jq` đếm đủ 6.000/6.000 trên tệp sống + tệp gz, 0 dòng lỗi. Không in tên tệp. |
+| SEC OPS209-03 tên tệp có mốc giờ | Minor | Đã sửa | `landing-events.sh status` / `off` chỉ in số tệp, dung lượng, **ngày** của tệp cũ nhất. Script cộng ngày và `ops-check` chỉ in số. Runbook bước 6 đã sửa. Test kiểm đầu ra không có `events-20…`. |
+| SEC OPS209-04 = ARC 209-08 test trong CI | Minor / Major | Đã sửa | INV OK 08/12. `ci.yml` job `infra-scripts`: thêm 4 bước (`guest-demographics` ngay sau `test-ops-check.sh`, rồi `landing-events-daily`, `landing-events-switch`, `deploy-landing-route`); thêm 4 tệp test + `lib-devdb.sh` vào danh sách shellcheck. Chỉ **thêm bước**: không đổi quyền, secret, `release.yml`, gitleaks, timeout. |
+| ARC 209-03 volume do image cũ tạo | Minor | Đã sửa | `landing-events.sh on` thêm điều kiện (f): container ghi được `/data/events`. Runbook ghi cách xử lý (xóa volume rỗng khi `off`, deploy lại). Test: 1 ca. |
+| ARC 209-04 lệch allowlist image và bundle | Minor | Đã sửa | Không dùng build-arg/label, vì phải sửa `release.yml`. Thay vào đó `Dockerfile.landing` chép `src/lib/track-allowlist.json` vào `/usr/share/ottimo/track-allowlist.json` (0444, ngoài `/srv`, không phục vụ ra web). `route_check` so từng byte với bản trong bundle; lệch hoặc thiếu ⇒ từ chối. Đã build image thật trên máy OPS: thành công. Test: 2 ca. |
+| ARC 209-05 (a) bộ sinh regex trên nhiều JSON | Minor | Đã sửa | `infra/ci/fixtures/track-allowlist/` có 7 tệp: không có q, q ở giữa, có q13, đoạn q ngắn, và 3 tệp phải bị từ chối (giá trị sai, version 2, event viết hoa). CI chạy jq và node trên từng tệp: chuỗi in ra bằng nhau, và cả hai cùng từ chối các tệp `*.err.json`. |
+| ARC 209-05 (b) neo `^`/`$` của jq | Minor | Đã sửa | `clean()` đòi `uri` toàn ký tự ASCII in được (32–126) trước `test($re)`. Test: uri có xuống dòng ⇒ `bad_line`. |
+| ARC 209-06 báo động lặp | Minor | Đã sửa | Dòng không đọc được giờ không còn tính vào `bad_line` của mỗi ngày. Mỗi tệp + số dòng chỉ báo động một lần (`state/landing-events/landing-daily-nots.txt`, chỉ ở máy chủ), cờ `bad_line_nots`. Tệp đó không bị xóa sớm; trần 7 ngày xóa. Test: báo lần đầu, lần chạy lại không báo. |
+| ARC 209-07 phần thiếu so với đặc tả | Minor | Một phần | Đã làm `dominant_pv`: theo B1 bước 5, mỗi tổ hợp pv > 5 × trung vị 7 ngày của chính nó (thiếu = 0) và ≥ 50; cần đủ 7 ngày nền. Test: 51 vs trung vị 10, tổ hợp mới 50, 49 và 15 không gắn. Đã làm AC5 (xem 209-02). **Chưa làm:** weekly + đếm `website_booking_request`, theo mốc ở 23.4. |
+| ARC 209-11 thứ tự quay lui bundle | Minor | Đã sửa | (a) Runbook: lùi image về bản không có module đếm trước, rồi mới lùi bundle. `ops-check landing_events` FAIL khi image đang chạy có `/e/1/` mà Caddyfile đang mount không có route. (b) Điều kiện trước: làm mới bundle staging lẫn production trước tag. |
+| ARC 209-09, 209-10; SEC S1, S2, S3 | Suggestion | Để sau | Xem 23.4. S2 thuộc DATA, và SEC dặn không sửa SQL chỉ vì việc này. |
+
+**Kiểm đã chạy lại** (máy OPS; các test shell chạy thêm trong container Ubuntu 24.04 với bash 5 và GNU find):
+
+| Kiểm | Kết quả |
+|---|---|
+| `check-caddy-landing.sh` | **131 ok, 0 FAIL** (gồm fixture và xoay tệp thật) |
+| `landing-events-daily.test.sh` | 38/38 (macOS và Ubuntu) |
+| `landing-events-switch.test.sh` | 21/21 |
+| `deploy-landing-route.test.sh` | 12/12 |
+| `guest-demographics.test.sh` | 30/30 (DB dev thật) |
+| `test-ops-check.sh`, 9 ca `landing_events` mới | 9/9. Trên Ubuntu chỉ hỏng 1 ca vì container thiếu thư mục `services/`. Trên macOS bash 3.2, 19 ca `sshkeys` có sẵn hỏng vì `${name,,}`. Cả hai không liên quan, CI chạy bash 5. |
+| `deploy-landing-privacy` | 28/28 |
+| `rollback` | 38/38 |
+| `ops-check-cwd` | 14/14 |
+| `ops-check-price` | 25/25 |
+| shellcheck `-S warning` | sạch |
+| Image landing build với `Dockerfile.landing` mới | thành công |
+
+**Giả định mới:**
+- [GIẢ ĐỊNH] Khi đang `on` mà không có tín hiệu nào trong 7 ngày, `events.log` có thể giữ dòng cũ hơn 7 ngày cho tới tín hiệu kế tiếp. Lý do: Caddy chỉ xoay tệp khi ghi, và không xóa được tệp đang mở. Các dòng đó đã được cộng mỗi ngày. `ops-check` không tính `events.log` khi `on`.
+- [GIẢ ĐỊNH] Lượt timer chỉ cộng ngày chưa "done". Muốn đếm lại một ngày đã done thì phải chạy bằng tay `--date`.

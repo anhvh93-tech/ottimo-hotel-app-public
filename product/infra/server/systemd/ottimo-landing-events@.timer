@@ -1,5 +1,6 @@
 # 00:15 Vietnam time = 17:15 UTC: the events file has finished the 16Z hour, the last hour of the Vietnam day
-# (SEC FB-R3-SEC-DATA-S1). Persistent = run at boot if the server was off; a missed day: run by hand with --date.
+# (SEC FB-R3-SEC-DATA-S1). Persistent = run at boot if the server was off; a missed day is picked up by the next run
+# (every day left in the files and not counted yet). Stays enabled after `off` until /data/events is empty (OPS209-01).
 [Unit]
 Description=OTTIMO landing events daily count of /opt/%i, 00:15 Vietnam time
 

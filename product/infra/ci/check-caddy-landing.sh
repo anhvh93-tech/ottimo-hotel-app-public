@@ -45,13 +45,14 @@ CADDY_IMAGE=caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f
 port="${CHECK_LANDING_PORT:-28643}"
 port_off="${CHECK_LANDING_PORT_OFF:-28644}"
 port_stg="${CHECK_LANDING_PORT_STG:-28645}"
+port_roll="${CHECK_LANDING_PORT_ROLL:-28646}"
 net="ottimo-landing-check-$$"
 work=$(mktemp -d "${TMPDIR:-/tmp}/landing-check.XXXXXX")
 fails=0
 ok() { echo "ok   $*"; }
 bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 cleanup() {
-  docker rm -f "$net-api" "$net-on" "$net-off" "$net-stg" >/dev/null 2>&1 || true
+  docker rm -f "$net-api" "$net-on" "$net-off" "$net-stg" "$net-roll" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -266,6 +267,20 @@ have_re=$(sed -n 's/^[[:space:]]*path_regexp \(\^\/e\/.*\)$/\1/p' "$caddyfile")
 [ -n "$want_re" ] && [ "$have_re" = "$want_re" ] && [ "$fe_re" = "$want_re" ] \
   && ok "regex.jq(infra copy) = track-regex.mjs = path_regexp of the Caddyfile" \
   || bad "regex.jq(infra copy), track-regex.mjs and the Caddyfile path_regexp are not the same text"
+# ARC FB-R5-ARC-OPS-209-05 (a): the two generators on every branch of the rule, not only on today's JSON – no q run, a q
+# run in the middle, q13 (no compression), a short run, and inputs both must refuse (*.err.json).
+fx_bad=""
+for f in "$here/fixtures/track-allowlist/"*.json; do
+  j=$(jq -r -f "$le_dir/regex.jq" "$f" 2>/dev/null) && jr=0 || jr=1
+  if command -v node >/dev/null; then
+    n=$(node --input-type=module -e 'const [m, f] = process.argv.slice(1); const { trackRegex, loadAllowlist } = await import(m);
+console.log(trackRegex(loadAllowlist(f)));' "$fe_gen" "$f" 2>/dev/null) && nr=0 || nr=1
+  else n="" nr=9; fi
+  case "$f" in *.err.json) want_rc=1 ;; *) want_rc=0 ;; esac
+  { [ "$jr" = "$want_rc" ] && [ "$nr" = "$want_rc" ] && { [ "$want_rc" = 1 ] || { [ -n "$j" ] && [ "$j" = "$n" ]; }; }; } || fx_bad+=" $(basename "$f")"
+done
+[ -z "$fx_bad" ] && ok "regex.jq = track-regex.mjs on every fixture of infra/ci/fixtures/track-allowlist (same text, same refusals)" \
+  || bad "regex.jq and track-regex.mjs differ on:$fx_bad"
 
 ev() { # port path [curl args…] → "<code> <body>"
   local p="$1" path="$2"; shift 2
@@ -364,6 +379,49 @@ grep -q '"uri":"/e/' <<<"$(stdout_of "$net-off")" && bad "events off: /e/ logged
 if docker run --rm -e LANDING_HOST=landing.localhost -e LANDING_WWW_HOST=www.landing.localhost -e ACME_EMAIL=ops@example.invalid \
   -e LANDING_EVENTS=yes -v "$caddyfile:/etc/caddy/Caddyfile:ro" -v "$work/access:/run/secrets/landing_access:ro" "$CADDY_IMAGE" \
   caddy adapt --config /etc/caddy/Caddyfile >/dev/null 2>&1; then bad "LANDING_EVENTS=yes adapts"; else ok "LANDING_EVENTS=yes refused by Caddy"; fi
+
+# 9. a REAL rotation (SEC FB-R5-SEC-OPS209-02): the same Caddyfile with only roll_size 1MiB, ~6,000 valid signals.
+#    The files Caddy rolls must match ROLLED_RE of landing-events-daily.sh (the name it removes after counting) and
+#    aggregate.jq must count every signal that got its 204, across the live and the rolled (gz) files. A Caddy digest
+#    that names its files differently turns this red. File names are never printed (SEC OPS209-03).
+sed 's/^\([[:space:]]*\)roll_size 10MiB$/\1roll_size 1MiB/' "$caddyfile" > "$work/Caddyfile.roll"
+if ! grep -q 'roll_size 1MiB' "$work/Caddyfile.roll"; then bad "rotation case: roll_size 10MiB not found in the Caddyfile"
+else
+  docker run -d --name "$net-roll" --network "$net" -e LANDING_HOST=landing.localhost -e LANDING_WWW_HOST=www.landing.localhost \
+    -e ACME_EMAIL=ops@example.invalid -e LANDING_PUBLIC_API=on -e LANDING_EVENTS=on \
+    -v "$work/Caddyfile.roll:/etc/caddy/Caddyfile:ro" -v "$work/site:/srv/landing:ro" -v "$work/access:/run/secrets/landing_access:ro" \
+    -p "127.0.0.1:$port_roll:443" "$CADDY_IMAGE" >/dev/null
+  sleep 4
+  : > "$work/roll.cfg"
+  for _ in $(seq 1 3000); do
+    printf 'url = "https://landing.localhost:%s/e/1/gallery/standard-studio-garden-view/en/instagram/m"\noutput = "/dev/null"\n' "$port_roll"
+    printf 'url = "https://landing.localhost:%s/e/1/room/premium-one-bedroom-1/ru/facebook/d"\noutput = "/dev/null"\n' "$port_roll"
+  done >> "$work/roll.cfg"
+  n204=$(curl --silent --insecure --http2 --parallel --parallel-max 64 --max-time 120 -X POST \
+    --resolve "landing.localhost:$port_roll:127.0.0.1" -w '%{http_code}\n' -K "$work/roll.cfg" 2>/dev/null | grep -c '^204$' || true)
+  for _ in $(seq 1 20); do  # the gzip of a rolled file runs in the background
+    docker exec "$net-roll" sh -c 'ls /data/events | grep -q "^events-.*\.log$"' || break; sleep 1
+  done
+  names=$(docker exec "$net-roll" ls /data/events 2>/dev/null || true)
+  rolled_re=$(sed -n "s/^ROLLED_RE='\(.*\)'\$/\1/p" "$here/../server/bin/landing-events-daily.sh")
+  n_rolled=$(grep -vc '^events\.log$' <<<"$names" || true)
+  n_match=$(grep -v '^events\.log$' <<<"$names" | grep -cE "$rolled_re" || true)
+  if [ -n "$rolled_re" ] && [ "${n_rolled:-0}" -ge 1 ] && [ "$n_match" = "$n_rolled" ]; then
+    ok "real rotation: $n_rolled rolled file(s), every name matches ROLLED_RE of landing-events-daily.sh"
+  else bad "real rotation: $n_rolled rolled file(s), $n_match match ROLLED_RE (${rolled_re:+set}${rolled_re:-missing})"; fi
+  # shellcheck disable=SC2016
+  docker exec "$net-roll" sh -c 'cd /data/events && for f in events.log events-*.log events-*.log.gz; do [ -f "$f" ] || continue
+      echo "#FILE $f"; case "$f" in *.gz) gzip -dc "$f" | awk 1 ;; *) cat "$f" ;; esac; done' > "$work/roll.stream" 2>/dev/null || true
+  total=0 badl=0
+  for d in $(grep -v '^#FILE ' "$work/roll.stream" | jq -r '.ts' 2>/dev/null | sort -u \
+      | jq -Rr 'strptime("%Y-%m-%dT%HZ") | mktime + 25200 | strftime("%Y-%m-%d")' | sort -u); do
+    a=$(jq -R -n --arg day "$d" --arg re "$want_re" --slurpfile al "$le_dir/track-allowlist.json" -f "$le_dir/aggregate.jq" < "$work/roll.stream")
+    total=$((total + $(jq -r '.valid' <<<"$a"))); badl=$((badl + $(jq -r '.bad_line + ([.nots[]] | add // 0)' <<<"$a")))
+  done
+  if [ "$n204" -ge 5000 ] && [ "$total" = "$n204" ] && [ "$badl" = 0 ]; then
+    ok "real rotation: aggregate.jq counts all $n204 signals (live + rolled gz), 0 bad lines"
+  else bad "real rotation: $n204 answered 204, aggregate.jq counted $total, bad lines $badl"; fi
+fi
 
 if [ "$fails" -gt 0 ]; then echo "::error::Caddyfile.landing: $fails check(s) failed"; exit 1; fi
 echo "OK: Caddyfile.landing – only the four public operations reach the api (form ≤ 16 KB, price GET ≤ 256-byte query, monthly-rates GET without query, no Authorization header), 404 by language, everything else 404; /e/1/… counting: clean signals only, to the events file only, off by default"

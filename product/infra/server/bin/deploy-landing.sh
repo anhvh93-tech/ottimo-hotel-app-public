@@ -276,6 +276,14 @@ route_check() {
   n=${n//[[:space:]]/}
   if [ "${n:-0}" = 0 ]; then log "events route: $tag has no counting module – the /e/ route is not required"; return 0; fi
   [ -r "$cf" ] || { log "FAIL: $tag ships the counting module but $cf is missing – nothing switched"; return 1; }
+  # ARC FB-R5-ARC-OPS-209-04: the allowlist the image was built with (Dockerfile.landing, outside /srv) = the bundle's
+  # copy, which the route regex below is built from – else a slug the image sends would be refused by an old route.
+  # shellcheck disable=SC2016
+  docker run --rm --pull never --network none --cap-drop ALL --security-opt no-new-privileges --read-only --user 65534 \
+    --entrypoint sh "$ref" -c 'cat /usr/share/ottimo/track-allowlist.json' > "$ptmp/image-allowlist.json" 2>/dev/null \
+    || { log "FAIL: $tag ships the counting module but not its allowlist (/usr/share/ottimo/track-allowlist.json) – rebuild it with the current Dockerfile.landing, nothing switched"; return 1; }
+  cmp -s "$ptmp/image-allowlist.json" "$le/track-allowlist.json" \
+    || { log "FAIL: the counting allowlist of $tag differs from the server bundle's landing-events/track-allowlist.json – refresh the infra bundle first (README 12.3 step 1), nothing switched"; return 1; }
   want=$(jq -r -f "$le/regex.jq" "$le/track-allowlist.json" 2>/dev/null) || want=""
   [ -n "$want" ] || { log "FAIL: cannot build the /e/ regex from $le (regex.jq, track-allowlist.json) – refresh the infra bundle, nothing switched"; return 1; }
   found=$(grep -oE "$re" "$cf" || true)

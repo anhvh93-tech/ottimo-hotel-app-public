@@ -5,7 +5,8 @@
 # staging and argument errors. Pass: five pages, one version V, en/vi counting sentence, en footer line, current
 # published rows = V + the served bytes. Refused: staging; no --property; a missing language; two versions; no
 # version tag; en or vi sentence missing; footer missing; published version older (publish not run yet); published
-# bytes differ; a language not published; guard row bad; not exactly one property; test hook on production.
+# bytes differ; a language not published; guard row bad; not exactly one property; /data/events not writable (ARC
+# 209-03); test hook on production. `status` prints the events files as count, size, oldest day – no name (SEC 209-03).
 #   bash product/infra/server/test/landing-events-switch.test.sh
 set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,6 +18,8 @@ cat > "$T/infra/server/bin/dc-stub" <<'STUB'
 case "$*" in
   "--profile landing exec -T landing cat "*) f="${!#}"; exec cat "$LE_SRV${f#/srv/landing}" ;;
   "exec -T postgres sh -c "*) cat >/dev/null; printf '%b\n' "$FAKE_DB" ;;
+  "--profile landing exec -T landing sh -c test -d /data/events && test -w /data/events") [ -z "${LE_NOWRITE:-}" ] ;;
+  "--profile landing exec -T landing sh -c [ -d /data/events ]"*) printf '%b\n' "${LE_STAT:-}" ;;
   *) echo "stub dc: unexpected $*" >&2; exit 9 ;;
 esac
 STUB
@@ -77,6 +80,13 @@ expect_refused "published bytes differ" "(d) en" "FAKE_DB=$(published | sed 's/^
 expect_refused "a language not published" "(d) zh: no single" "FAKE_DB=$(published | grep -v '^pn|zh|')" -- on --property DLT --check-only
 expect_refused "guard row bad" "guard" "FAKE_DB=$(published | sed 's/^ro-ok$/ro-bad/')" -- on --property DLT --check-only
 expect_refused "two properties with the code" "exactly one property" "FAKE_DB=$(published | sed 's/^props|1$/props|2/')" -- on --property DLT --check-only
+expect_refused "(f) /data/events not writable (volume made by an older image – ARC 209-03)" "(f) /data/events" "LE_NOWRITE=1" "FAKE_DB=$(published)" -- on --property DLT --check-only
+echo landing-sha-test > "$T/home/state/landing_tag"
+run "LE_STAT=1796600000 120\n1796000000 50" -- status
+grep -q '^events files: 2 file(s), 170 B, oldest written 2026-11-30$' <<<"$out" && ! grep -q 'events-20' <<<"$out" \
+  && ok "status: count, size and day of the oldest events file – no file name (SEC OPS209-03)" || bad "status: $out"
+run -- status
+grep -q '^events files: none$' <<<"$out" && ok "status: no events file → none" || bad "status empty: $out"
 printf 'APP_ENV=staging\nLANDING_EVENTS=off\n' > "$T/home/.env"
 expect_refused "staging" "production stack" "FAKE_DB=$(published)" -- on --property DLT --check-only
 grep -q '^LANDING_EVENTS=off$' "$T/home/.env" && ok "refusals never touch .env" || bad ".env changed by a refusal"

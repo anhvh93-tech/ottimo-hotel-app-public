@@ -5,7 +5,7 @@
 # is the repo's file or a broken copy. Every case runs --check-only (or stops before `switch`): no container started.
 #   bash infra/server/test/deploy-landing-route.test.sh        (workstation or CI; needs docker, jq)
 # Cases: counting image + repo Caddyfile → passes (off, on is checked by landing-events.sh) · no /e/ route → refused ·
-# route regex ≠ allowlist → refused · Caddyfile missing → refused · two `log_name events` → refused · import line
+# route regex ≠ allowlist → refused · allowlist inside the image ≠ bundle copy, or absent → refused (ARC 209-04) · Caddyfile missing → refused · two `log_name events` → refused · import line
 # missing → refused · image without the module, no Caddyfile → passes · --rollback to a counting image without the
 # route → refused · LANDING_EVENTS=on + --rollback → refused · LANDING_EVENTS=yes → refused.
 set -Eeuo pipefail
@@ -40,13 +40,18 @@ built=()
 cleanup() { [ "${#built[@]}" -eq 0 ] || docker image rm "${built[@]}" >/dev/null 2>&1 || true; rm -rf "$home"; }
 trap cleanup EXIT
 
-img() { # tag counting(0|1)
+img() { # tag counting(0|1) [allowlist: same (default) | other | none]
   local d="$home/img/$1"
-  mkdir -p "$d/srv/landing/_astro"
+  mkdir -p "$d/srv/landing/_astro" "$d/usr/share/ottimo"
   printf '<html><body>home</body></html>\n' > "$d/srv/landing/index.html"
   printf 'export const a=1;\n' > "$d/srv/landing/_astro/page.js"
   if [ "$2" -eq 1 ]; then printf 'const p=`/e/1/${e}/${p}`;navigator.sendBeacon(p);\n' > "$d/srv/landing/_astro/track.js"; fi
-  printf 'FROM %s\nCOPY srv /srv\n' "$base" > "$d/Dockerfile"
+  case "${3:-same}" in
+    same) cp "$infra/server/landing-events/track-allowlist.json" "$d/usr/share/ottimo/" ;;
+    other) jq '.srcs -= ["self"]' "$infra/server/landing-events/track-allowlist.json" > "$d/usr/share/ottimo/track-allowlist.json" ;;
+    none) printf 'placeholder\n' > "$d/usr/share/ottimo/README" ;;
+  esac
+  printf 'FROM %s\nCOPY srv /srv\nCOPY usr /usr\n' "$base" > "$d/Dockerfile"
   docker build -q -t "$repo:$1" "$d" >/dev/null
   built+=("$repo:$1")
 }
@@ -75,6 +80,8 @@ expect() { # name want-rc grep-text args…
 
 echo "== images ($base)"
 img counting 1
+img counting-otherlist 1 other
+img counting-nolist 1 none
 img plain 0
 echo plain > "$home/state/landing_tag"; : > "$home/state/deploy-history.log"
 
@@ -82,6 +89,8 @@ echo "== cases"
 write_env off
 cf repo
 expect "1 counting image + repo Caddyfile → passes" 0 "the mounted Caddyfile.landing has the /e/1/ route = allowlist" counting --no-pull --check-only
+expect "1b image allowlist ≠ bundle copy → refused (ARC 209-04)" 1 "differs from the server bundle" counting-otherlist --no-pull --check-only
+expect "1c counting image without its allowlist → refused (ARC 209-04)" 1 "not its allowlist" counting-nolist --no-pull --check-only
 cf noroute
 expect "2 counting image, Caddyfile without the /e/ route → refused (FELP-01)" 1 "has no /e/1/ route" counting --no-pull --check-only
 cf otherre
