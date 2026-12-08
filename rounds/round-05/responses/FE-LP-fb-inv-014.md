@@ -87,3 +87,16 @@
 ## 8. ESC mới
 
 Không có.
+
+## 9. Sửa theo review #207 (08/12)
+
+| Mục | Sửa |
+|---|---|
+| UXD 207-01 | `.f-base`: `gap: var(--s2) var(--s5)` – khi xuống dòng trên điện thoại, dòng đếm lượt tách khỏi dòng ©. |
+| UXD 207-02 | `.f-count { text-wrap: pretty; }`. |
+| SEC S1 | Sửa chú thích `VISIT_COUNTING` (`src/lib/booking-request.ts`): thuộc tính `data-track` có trong mọi bản build. Chỉ module đếm và dòng `footer.counting` đi theo bản có trang quyền riêng tư. |
+| SEC S2 | `checkTracking` (`scripts/dist-checks.mjs`): file module được miễn phải có đúng 1 `sendBeacon(`, nhiều nhất 1 `fetch(`, và không có chuỗi URL tuyệt đối hoặc `//`. Đã thử chèn thêm một beacon ra ngoài và check báo lỗi. |
+
+Câu C1 và dòng chân trang giữ nguyên, nhãn `2026-12-08` không đổi. Kết quả chạy lại:
+- unit + dist: 402 pass, 1 skip;
+- Playwright landing: 173 pass.

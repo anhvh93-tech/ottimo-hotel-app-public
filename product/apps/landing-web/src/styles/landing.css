@@ -2040,7 +2040,8 @@ legend.f-label:not(.sr) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--s5);
+  /* row gap only when it wraps (phones): the counting line reads apart from the © line (UXD 207-01) */
+  gap: var(--s2) var(--s5);
   justify-content: space-between;
 }
 /* FB-INV-014 counting line next to the notice link: same Cream small text, wraps on narrow phones (CPY 4). */
@@ -2049,6 +2050,10 @@ legend.f-label:not(.sr) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0 var(--s4);
+}
+/* balanced line breaks where supported, never shortened (UXD 207-02) */
+.f-count {
+  text-wrap: pretty;
 }
 @media (min-width: 768px) {
   .f-grid {
