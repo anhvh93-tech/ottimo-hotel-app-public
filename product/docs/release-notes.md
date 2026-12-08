@@ -16,6 +16,18 @@ PO chốt phạm vi v1.0.3 ngày 03/11 (`rounds/round-04/plan-v1.0.3.md`): v1.0.
 
 ---
 
+## landing-v2.3.0 – Đếm lượt xem ẩn danh trên ottimo.vn (FB-INV-014)
+
+- Trạng thái: **ĐÃ PHÁT HÀNH** 08/12/2026, lên lúc 15:46. Tag `landing-v2.3.0` trên `main` @ `54156032`, image `sha-54156032b48f`. Bộ đếm bật lúc 15:47.
+- Kiểm thử: staging S1–S9 đạt. QC: ĐẠT CÓ ĐIỀU KIỆN (`rounds/round-05/qc/fb-inv-014-qc-gate.md`). Sao lưu ngay trước khi lên: 14:33.
+- Chỉ đổi website khách. Desk không đổi; Desk dùng react-router 7 sẽ đi cùng v1.0.8.
+
+| Nhóm | Anh/chị sẽ thấy gì |
+|---|---|
+| **Số lượt xem theo ngày** | Mỗi sáng máy chủ cộng số lượt xem ngày hôm trước theo trang, ngôn ngữ, nguồn (Google, Zalo, Facebook, vào thẳng) và loại máy. Chỉ lưu số tổng, không cookie, không địa chỉ IP, không theo dõi từng người. Người bật "không theo dõi" (GPC) thì không đếm |
+| **Thông báo quyền riêng tư mới** | Nhãn `2026-12-08` ở cả 5 ngôn ngữ, thêm câu về cách đếm. Chân trang ghi "No cookies. Visits are counted as daily totals only." |
+| **Tắt nhanh** | OPS tắt bằng một lệnh (`landing-events.sh off`) bất cứ lúc nào |
+
 ## v1.0.7 – Phiếu tháng cho khách dài hạn (FB-INV-012)
 
 - Trạng thái: **ĐÃ PHÁT HÀNH** 20/11/2026, lên lúc 08:52. Tag `v1.0.7` trên `main` @ `b250cd37`, image `sha-b250cd377e74`.

@@ -1015,3 +1015,32 @@ Sau khi job `deploy landing preview (staging)` chạy xong, container landing đ
 - `deploy-landing.sh` và `edge.sh` ở mode 0644 nên bị `Permission denied`. Đã `chmod 0755` trên staging; sửa gốc trong git ở PR #211.
 - Landing `sha-2a0aab41764b` lên staging lúc 14:05. Deploy guard báo "events route … = allowlist", smoke OK.
 - Nhãn `2026-12-08` chưa đăng trên staging.
+
+### 23.8 Production – bật đo truy cập ẩn danh ottimo.vn (08/12, ORC chạy theo quyền INV cho 08/12)
+
+Theo README 12.4 và QC `rounds/round-05/qc/fb-inv-014-qc-gate.md`. Chỉ ghi số, ngày và mã thoát.
+
+| Bước | Giờ (VN) | Kết quả |
+|---|---|---|
+| T1 CI `main` @ `54156032` | 15:20 | success (lượt chạy kẹt ở job deploy staging; ORC hủy, chạy lại, duyệt staging) |
+| T2 sao lưu tay `ottimo-backup@ottimo-prod` | 14:33 | `Result=success`; bundle cũ lưu vào `/root/ottimo-prod-bundles/`, `.env` lưu `state/env.before-events.*` |
+| T3 làm mới bundle `infra/` từ `54156032` | 14:34 | `deploy-landing.sh` 755, `edge.sh` 755 |
+| T4 `.env` | 14:34 | `APP_ENV=production`, `LANDING_EVENTS=off`, `ottimo 600` |
+| T5 unit | 14:34 | đã cài, `daemon-reload`, timer disabled |
+| T6 `deploy-landing.sh sha-54156032b48f --digest … --check-only` | 15:11 | `CHECK ONLY: … passes`, route = allowlist, exit 0 |
+| Tag `landing-v2.3.0` → Release | 15:11 / 15:46 | resolve success; ORC duyệt production sau khung sao lưu tự động; deploy success |
+| B1 landing `off` | 15:46 | `landing_tag=sha-54156032b48f`, container healthy, volume `ottimo-prod_landing-events` tạo bởi image mới |
+| B2 `publish-privacy-notice.sh --version 2026-12-08 --operator ops` | 15:47 | dry run exit 0; `--apply`: `OK: version 2026-12-08 published (en vi ko zh ru)`, exit 0 |
+| B3 `landing-events.sh on --check-only` | 15:47 | `checks passed …`, exit 0 |
+| B4 `landing-events.sh on` | 15:47 | `OK: LANDING_EVENTS=on – smoke POST at 2026-12-08T08:47:34Z: 204, one line in the events file, none on stdout`, exit 0. DATA trừ 1 khỏi `pv,home,en,direct,d` ngày 08/12 |
+| B5 timer | 15:48 | enabled, lần chạy kế 09/12 00:16 |
+| S1 `status` | 15:48 | `.env` on, container on, 1 tệp, timer enabled, exit 0 |
+| S2 mở `/` và `/vi/` bằng trình duyệt | 15:50 | dòng events 1 → 3; `journalctl` đếm `"/e/1/` = 0 |
+| S3 CSP trong trình duyệt thật | 15:50 | POST `/e/1/…` 204; 0 lỗi console; 0 request ra domain khác; cookie, localStorage, sessionStorage rỗng; `Set-Cookie` trên `/` = 0; chân trang có "No cookies. Visits are counted as daily totals only." |
+| S4 `Sec-GPC: 1` | 15:52 | 204, số dòng giữ 3 |
+| S5 form web | 15:53 | form hiện và bật nút gửi; readiness của B2 không còn `PUBLIC_FORM_NOT_READY`. **Chưa** gửi yêu cầu thử: cần đăng nhập Desk để từ chối, việc của OWN/MGR |
+| S6 sáng 09/12 | – | chờ |
+| S7 16/12 | – | chờ |
+| S8 bản sao lưu đêm đầu | – | chờ |
+
+Rollback: `landing-events.sh off` trước, rồi `deploy-landing.sh --rollback` (về `sha-f8791cf83b63`); giữ timer tới khi `events files: none`.
