@@ -34,6 +34,10 @@
 - 20/11 L6 (QA, Desk staging `main` @ `b250cd37` = BE #203 + FE #202, `fb-inv-012-staging.md` mục L6):
   - **Đóng** BUG-R5-017. 13 ca: 13 đạt, 0 trượt. Không có lỗi mới.
   - Bảng giá dọn dài hạn trên staging đã đủ 10 căn (150.000 / 200.000).
+- 08/12 K1 (QA, Desk click-through sau PR #208 react-router 7, staging `main` @ `2a0aab41`, Slow 4G, `fb-inv-014-staging.md` mục K1):
+  - 6/6 bước ARC §4 đạt; 34 ca con: 30 đạt, 1 trượt, 3 không chạy được (đổi mật khẩu / bật 2FA bắt buộc / chọn cơ sở – không có tài khoản ở trạng thái đó).
+  - **Mới:** BUG-R5-018 (P3, lịch sử trùng khi bấm lại menu lúc trang lazy đang tải), BUG-R5-019 (P3, test API chập chờn). Không có P0/P1/P2.
+  - FB-INV-014 landing S1–S9: chưa chạy, chờ ORC chạy lệnh máy chủ và đặt mật khẩu xem trước staging (K2).
 
 ## 1. Tổng hợp
 
@@ -42,8 +46,8 @@
 | P0 | 0 | 0 | 0 | 0 |
 | P1 | 2 | 0 | 0 | 2 (BUG-R5-003, BUG-R5-004) |
 | P2 | 7 | 2 (BUG-R5-002, BUG-R5-007) | 1 (BUG-R5-006) | 4 (BUG-R5-001, BUG-R5-008, BUG-R5-009, BUG-R5-017) |
-| P3 | 8 | 0 | 1 (BUG-R5-005) | 7 (BUG-R5-010…016) |
-| **Tổng** | **17** | **2** | **2** | **13** |
+| P3 | 10 | 2 (BUG-R5-018, BUG-R5-019) | 1 (BUG-R5-005) | 7 (BUG-R5-010…016) |
+| **Tổng** | **19** | **4** | **2** | **13** |
 
 ## 2. Bảng lỗi
 
@@ -66,6 +70,8 @@
 | BUG-R5-015 | P3 | Go-live fix: phiếu tháng nhận phòng của đơn nhận phòng bù đã có khoản thu bị đảo vẫn báo `settle_outside_desk` cho MGR (Desk hiện nút "Khách đã trả ngoài app"), nhưng server trả 403 "owner only" (SEC-BE-197-02) | BE (`availableActions` theo cùng điều kiện phạm vi MGR) | Đóng 19/11 (staging `4d47af0d`, BE #199 + FE #198) |
 | BUG-R5-016 | P3 | Go-live fix: hotline in trên chân phiếu tháng (chứng từ gửi khách) và ở "Xem trước chân phiếu" là dạng đã chuẩn hóa, liền một dãy (`+84900000222`), khó đọc | FE (định dạng khi hiển thị) + UXD (chốt dạng) | Đóng 19/11 (staging `4d47af0d`, BE #199 + FE #198) |
 | BUG-R5-017 | P2 | §12.4: trong một ngày OWN chỉ lưu được bảng `long_stay_cleaning_fee_by_room` một lần. Lần lưu thứ hai (thêm căn, sửa giá gõ nhầm) bị 422 "value already effective", Desk chỉ báo "Giá trị này chưa hợp lệ – kiểm tra lại." ở ô "Hiệu lực từ". Go-live guide 7.1 lại hướng dẫn "nhập từng căn, hiệu lực từ hôm nay" | PO/OPS (sửa guide 7.1) + FE (câu báo lỗi, UXD câu) + ARC (chốt có cho sửa trong ngày với bảng này không) | Đóng 20/11 (staging `b250cd37`, BE #203 + FE #202) |
+| BUG-R5-018 | P3 | Desk (react-router 7): trên mạng chậm, bấm lại cùng một mục menu khi trang lazy chưa tải xong thì mỗi lần bấm thêm một mục lịch sử trùng; phải Back nhiều lần mới rời trang. Phím `R` ở Sơ đồ phòng cũng thêm mục trùng (có từ trước) | FE (+ ARC, cùng FB-R5-ARC-BE-01) | Mới |
+| BUG-R5-019 | P3 | CI: test API `registration-flow.test.ts` "BUG-R2-036 / BR-609-01 …confirmed + 24 h on ANY tick" chập chờn – trượt 1 lần (`t01Images` = 0, chờ ≥ 1) ở CI `47971002278` lượt 1, lượt 2 đạt | BE (test) | Mới |
 
 ## 3. Chi tiết
 
@@ -984,3 +990,37 @@
   - Giá mới vào danh mục phí và web khách ngay. Yêu cầu gửi trước lúc đổi giữ 160.000 và được ghi folio đúng 160.000.
   - Khóa khác (`weekend_uplift_pct`) lưu lần 2 → 422 `effectiveFrom: ALREADY_IN_FORCE`. Desk hiện câu mới và nút "Chọn ngày mai" / "Use tomorrow's date"; bấm nút thì ngày thành 21/11.
   - Go-live guide 7.1 đã sửa ("nhập đủ cả 10 căn", "sửa lại trong ngày được").
+
+### BUG-R5-018 – Bấm lại menu khi trang đang tải sinh mục lịch sử trùng (react-router 7)
+
+- **Mức:** P3. Trạng thái: **Mới**.
+  - Không sai dữ liệu. Nhưng lễ tân trên mạng yếu hay bấm lại khi màn hình đứng (FB-R5-ARC-BE-01). Sau đó nút Back phải bấm 2–3 lần mới rời trang, dễ tưởng Back hỏng.
+- **Vai chịu trách nhiệm:** FE. ARC xem cùng FB-R5-ARC-BE-01 (chỉ báo đang tải / preload chunk).
+- **Môi trường:** Desk staging `main` @ `2a0aab41` (react-router-dom 7.18.7), Chromium, giả lập Slow 4G (1,44 Mbps, RTT 562,5 ms), cache lạnh, `qa.owner`.
+- **Bước:**
+  1. Mở `/overview`, chờ tải xong.
+  2. Bấm "Sơ đồ phòng" 3 lần, cách nhau 250 ms (chunk Rack cần khoảng 1,2 s để tải).
+  3. Chờ trang hiện, rồi bấm Back của trình duyệt.
+- **Kết quả thực tế:** `history.length` tăng 3 (2 → 5). Back lần 1 và lần 2 vẫn ở `/rack`; lần 3 mới về `/overview`.
+- **Kết quả mong đợi:** bấm lại cùng mục chỉ thay mục hiện tại (`replace`), như khi không throttle. Không throttle thì `history.length` chỉ tăng 1 và Back 1 lần về `/overview`.
+- **Nguyên nhân (QA suy luận, FE xác nhận):**
+  - `NavLink`/`Link` chỉ tự `replace` khi đích trùng `location` hiện tại.
+  - v7 bọc cập nhật location trong `startTransition`. Trong lúc chunk đang tải, `location` của React vẫn là trang cũ, nên các lần bấm sau đều `push`.
+  - Phím `R` (`AppShell.tsx:109`) gọi `navigate(rack.path)`, luôn `push`, kể cả khi đang ở `/rack`. Phần này có từ trước v7.
+- **Đề xuất:**
+  - Phím `R` và NavLink so với `window.location.pathname` (hoặc đích đang chờ), rồi `replace` khi trùng.
+  - Hoặc làm FB-R5-ARC-BE-01 (chặn bấm lại khi đang chuyển trang).
+- **Bằng chứng:** `fb-inv-014-staging.md` K1.2 và K1.5. Script và ảnh ở scratchpad QA, không commit.
+
+### BUG-R5-019 – Test API chập chờn: BUG-R2-036 / BR-609-01 (xóa ảnh khi tick đúng mốc +24 h)
+
+- **Mức:** P3. Trạng thái: **Mới**. Không ảnh hưởng sản phẩm, nhưng làm đỏ CI ngẫu nhiên và che lỗi thật.
+- **Vai chịu trách nhiệm:** BE (test `services/api/test/integration/registration-flow.test.ts`).
+- **Môi trường:** CI `47971002278` (PR FB-INV-014, `065dcb9e`), lượt 1, job `format · lint · audit · test · build`. Lượt 2 cùng commit đạt.
+- **Kết quả thực tế:** `registration-flow.test.ts:688` – `expect(at.t01Images).toBeGreaterThanOrEqual(1)` trượt: "expected 0 to be greater than or equal to 1" (304 ms). Cả lượt: 1 trượt / 5.325 đạt.
+- **Kết quả mong đợi:** tick lúc `2026-10-16T02:00:00Z` (đúng xác nhận + 24 h) luôn xóa ảnh bị từ chối.
+- **Nguyên nhân (QA đoán, BE kiểm):**
+  - Test đặt `confirmedAt = T0` cho `consent_record`, nhưng `mark-confirmed` lấy giờ từ đồng hồ của app.
+  - Nếu đồng hồ giả trôi vài ms trước lúc xác nhận, mốc "+24 h" nằm sau `02:00:00.000`. Tick đúng phút đó khi ấy chưa tới hạn, nên `t01Images` = 0.
+  - Đề xuất: đọc `confirmed_at` thật từ DB rồi tick tại `confirmed_at + 24 h`, hoặc tick sau mốc 1 giây. Kèm một ca biên đúng ms nếu luật yêu cầu "≥".
+- **Bằng chứng:** log job CI lượt 1 (GitHub Actions), dòng `FAIL test/integration/registration-flow.test.ts > … BUG-R2-036`.
