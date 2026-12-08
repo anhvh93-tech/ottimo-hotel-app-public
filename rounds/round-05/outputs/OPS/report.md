@@ -962,3 +962,56 @@ Nhánh đã gộp `origin/r5-fb-inv-014-fe-lp` @ `1cb41aa0` và `origin/main` (g
 **Giả định mới:**
 - [GIẢ ĐỊNH] Khi đang `on` mà không có tín hiệu nào trong 7 ngày, `events.log` có thể giữ dòng cũ hơn 7 ngày cho tới tín hiệu kế tiếp. Lý do: Caddy chỉ xoay tệp khi ghi, và không xóa được tệp đang mở. Các dòng đó đã được cộng mỗi ngày. `ops-check` không tính `events.log` khi `on`.
 - [GIẢ ĐỊNH] Lượt timer chỉ cộng ngày chưa "done". Muốn đếm lại một ngày đã done thì phải chạy bằng tay `--date`.
+
+### 23.6 Kế hoạch QA trên staging sau khi #209 vào main (08/12)
+
+**Quyết định: QA không bật đếm `on` trên staging.**
+- SEC Lượt 2 (L2.6) và FB-R3-SEC-DATA-07 ghi rõ "staging luôn `off`". Bật `on` trên staging là trái điều kiện SEC.
+- Máy cũng chặn: `landing-events.sh on` từ chối khi `APP_ENV` khác `production` (điều kiện (e)); `landing-events-daily.sh` cũng từ chối (exit 2).
+- Đường `on` đầu-cuối đã được chứng minh trên Caddy thật trong CI (`check-caddy-landing.sh`: route, 204, ghi tệp, xoay tệp thật, đối chiếu allowlist). Kiểm `on` thật chỉ làm trên production, theo runbook 12.4, sau khi chủ đầu tư duyệt production.
+- Vì vậy trên staging không cần đăng nhãn `2026-12-08` cho mục đích đếm, và timer `ottimo-landing-events@` không bật (script từ chối staging, không có tệp sự kiện).
+
+**Việc làm trên staging (do ORC/INV chạy hoặc xác nhận, xem 23.7):**
+1. Làm mới bộ `infra/` staging từ main theo README 12.3 bước 1 / 12.4: sao lưu bộ cũ, rsync `product/infra/` vào `infra/` của staging. Cài unit `ottimo-landing-events@.service` và `.timer` vào systemd, `daemon-reload`, **không enable**. Kiểm `.env` staging có `LANDING_EVENTS=off` (hoặc không có dòng này, mặc định `off`).
+2. ORC duyệt cổng `staging` của lượt CI trên main. Job `deploy landing preview (staging)` gọi `deploy-from-ci.sh` → `deploy-landing.sh`; `route_check` chạy trong đó. Không cần deploy landing bằng tay.
+
+**Ca kiểm QA (staging, chế độ `off`):**
+
+| # | Ca | Kỳ vọng |
+|---|---|---|
+| S1 | `deploy-landing.sh <tag> --check-only` với tag của lượt CI | Đạt; `route_check` thấy module đếm có trong image, Caddyfile gắn vào có route `^/e/1/` khớp và allowlist trùng byte |
+| S2 | `landing-events.sh status` | switch `off` trong `.env` và trong container; "events files: none" |
+| S3 | `landing-events.sh on --property DLT --check-only` | Từ chối với thông báo production-only; không đổi gì |
+| S4 | `ops-check.sh landing_events` (và lượt đầy đủ) | ok; không có cảnh báo `off` > 48 h trên staging |
+| S5 | `POST /e/1/pv/home/en/direct/d` qua edge staging (có basic auth) | 204; không có tệp trong `/data/events`; không có dòng `/e/` trong stdout của container landing |
+| S6 | Mở trang chủ staging bằng trình duyệt, xem tab Network | Script đếm gửi POST `/e/1/...` và nhận 204; không có cookie, không có header định danh; console không lỗi CSP |
+| S7 | Footer trang chủ (en) và câu đếm C1 ở `/privacy/` và `/vi/privacy/` | Có đúng văn bản SEC đã duyệt; năm trang privacy cùng một `ottimo-notice-version` |
+| S8 | `landing-events-daily.sh` chạy tay trên staging | Từ chối (exit 2), không tạo state |
+| S9 | `systemctl is-enabled ottimo-landing-events@<stack>.timer` | `disabled` (đã cài, chưa bật) |
+
+Ghi kết quả bằng digest ngắn (dòng trạng thái, mã HTTP), không chép tên tệp xoay, IP hay địa chỉ máy chủ.
+
+**Production (chưa duyệt):** chỉ sau khi QA S1–S9 đạt và chủ đầu tư duyệt production: deploy landing, `publish-privacy-notice.sh --apply` với nhãn `2026-12-08`, rồi `landing-events.sh on --property DLT` (có smoke POST), enable timer, theo runbook 12.4. Khi tắt: `off`, giữ timer tới khi `status` báo "events files: none".
+
+### 23.7 Việc trên máy chủ staging OPS giữ lại
+
+OPS không tự SSH vào VPS dùng chung với production để rsync bộ `infra/` và cài unit systemd. Đây là thay đổi cấu hình máy chủ; lời duyệt tới OPS qua ORC, không phải trực tiếp từ chủ đầu tư. Các lệnh cần chạy (thay `<staging_home>` bằng thư mục stack staging, `<tag>` bằng tag của lượt CI):
+
+```
+# trên máy có repo, ở commit main đã merge #209
+rsync -a --delete --exclude '.env' product/infra/ <user>@<host>:<staging_home>/infra.new/
+# trên VPS
+cd <staging_home> && cp -a infra infra.bak-$(date +%Y%m%d) && rsync -a --delete infra.new/ infra/ && rm -rf infra.new
+sudo install -m 0644 infra/server/systemd/ottimo-landing-events@.service infra/server/systemd/ottimo-landing-events@.timer /etc/systemd/system/
+sudo systemctl daemon-reload            # không enable trên staging
+grep -E '^(APP_ENV|LANDING_EVENTS)=' .env   # APP_ENV=staging, LANDING_EVENTS=off hoặc không có
+infra/server/bin/deploy-landing.sh <tag> --check-only
+```
+Sau khi job `deploy landing preview (staging)` chạy xong, container landing được tạo lại và nạp Caddyfile mới.
+
+**Kết quả 08/12 (ORC):**
+- Đã làm mới bundle `infra/` staging (`/opt/ottimo`). Bundle cũ sao lưu ở `infra.bak-<ngày>`.
+- Unit systemd đã cài, đang `disabled`. `APP_ENV=staging`; không có dòng `LANDING_EVENTS`, tức `off`.
+- `deploy-landing.sh` và `edge.sh` ở mode 0644 nên bị `Permission denied`. Đã `chmod 0755` trên staging; sửa gốc trong git ở PR #211.
+- Landing `sha-2a0aab41764b` lên staging lúc 14:05. Deploy guard báo "events route … = allowlist", smoke OK.
+- Nhãn `2026-12-08` chưa đăng trên staging.
