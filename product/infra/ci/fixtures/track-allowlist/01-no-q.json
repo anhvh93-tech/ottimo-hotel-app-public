@@ -1,1 +1,8 @@
-{"version":1,"events":{"pv":["home"],"sec":["why"]},"positions":["home","why"],"langs":["en","vi"],"srcs":["direct","self"],"devs":["m","d"]}
+{
+  "version": 1,
+  "events": { "pv": ["home"], "sec": ["why"] },
+  "positions": ["home", "why"],
+  "langs": ["en", "vi"],
+  "srcs": ["direct", "self"],
+  "devs": ["m", "d"]
+}
