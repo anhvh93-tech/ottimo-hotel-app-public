@@ -66,11 +66,11 @@ const { t } = Astro.props;
                 <Rich text={t.book.chat.text} />
               </p>
               <div class="actions">
-                <a class="btn btn-primary" href={links.zalo}>
+                <a class="btn btn-primary" href={links.zalo} data-track="zalo:book">
                   <Icon name="chat" />
                   {t.actions.chatOnZalo}
                 </a>
-                <a class="btn btn-ghost" href={links.tel}>
+                <a class="btn btn-ghost" href={links.tel} data-track="call:book">
                   <Icon name="phone" />
                   {t.book.chat.call} {phoneShown(t.lang)}
                 </a>

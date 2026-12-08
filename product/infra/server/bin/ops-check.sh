@@ -3,7 +3,7 @@
 #   ops-check.sh            run every check, alert on failures
 #   ops-check.sh j16        one check only (j16 | backup | disk | mem | tls | containers | http5xx | email_dead |
 #                           email_missing | email_changes | email_ascii | email_config | pricelimit | pricegap |
-#                           priceswitch | db_triggers | sshkeys | journal)
+#                           priceswitch | db_triggers | sshkeys | journal | landing_events)
 #
 # R4 v1.0.4 (P4-04; SEC FB-R4-SEC-OPS-PR32-S1, ARC FB-R4-ARC-OPS-PR30-09): EVERY database check (j16, email_*,
 # pricegap (static part), priceswitch, db_triggers) runs as the role ottimo_readonly (NOLOGIN, BYPASSRLS, SELECT only – taken at connect with
@@ -116,6 +116,16 @@
 #               SystemMaxUse reached or a log flood (reset state/journald_since after looking); journald wrote
 #               "Suppressed N messages" in the last 24 h (RateLimitBurst reached – lines were dropped). Counts and ages
 #               only. OPS_CHECK_JOURNALCTL / _JOURNAL_DIR / _JOURNAL_OWNER / _GETENT / _GETFACL = stand-ins (tests)
+#   landing_events  FB-INV-014 (DATA spec AC5, SEC FB-R5-SEC-OPS209-01, ARC FB-R5-ARC-OPS-209-02/-11), only when a
+#               landing is deployed. In the landing container: the raw /e/ log files of /data/events (counted, never
+#               named – a rolled name carries a time to the millisecond, SEC OPS209-03) and whether the image ships
+#               the counting module (a JS file holding "/e/1/"). FAIL when: a file was last written more than 7 days
+#               ago (10080 min – landing-events-daily.sh deletes at that age, so its timer is not running); with
+#               LANDING_EVENTS not on, a file last written more than 48 h ago (the timer must stay enabled after
+#               `off` until the folder is empty); the running image ships the counting module but the mounted
+#               infra/caddy/Caddyfile.landing has no ^/e/1/ route (a bundle rolled back under a counting image –
+#               the browsers' signals would reach the main log with IP /24). Counts only.
+#               OPS_CHECK_EVENTS_DIR / OPS_CHECK_LANDING_SRV = stand-ins for /data/events and /srv/landing (tests)
 #
 # Alerts (no personal data – only check names, property ids, ages): always to the journal
 # (journalctl -t ottimo-alert -p warning: FAIL at level err, WARN at level warning – `-p err` alone hides every WARN);
@@ -910,9 +920,41 @@ check_journal() {
   notify journal OK "oldest entry $age days (cap 90), no dropped lines in 24 h, containers on journald, log readers as allowed"
 }
 
+check_landing_events() {
+  local ans n=0 o7=0 o2=0 m=0 le fails=() keys=() msg rk cf="$OTTIMO_HOME/infra/caddy/Caddyfile.landing"
+  if [ ! -s "$OTTIMO_HOME/state/landing_tag" ]; then notify landing_events OK "no landing deployed"; return 0; fi
+  le=$(envval LANDING_EVENTS); [ "$le" = on ] || le=off
+  # While on, the live events.log is held open by Caddy and never deleted by age (landing-events-daily.sh step 7).
+  local keep_live=""; [ "$le" = off ] || keep_live=events.log
+  # shellcheck disable=SC2016 # expands inside the container's shell
+  if ! ans=$(dc --profile landing exec -T landing sh -c 'n=0 o7=0 o2=0
+      if [ -d "$1" ]; then
+        n=$(find "$1" -type f -name "events*" | wc -l); o7=$(find "$1" -type f -name "events*" ! -name "${3:-.}" -mmin +10080 | wc -l)
+        o2=$(find "$1" -type f -name "events*" -mmin +2880 | wc -l)
+      fi
+      m=$(find "$2" -type f -name "*.js" -exec grep -lF "/e/1/" {} + 2>/dev/null | wc -l)
+      echo $n $o7 $o2 $m' sh "${OPS_CHECK_EVENTS_DIR:-/data/events}" "${OPS_CHECK_LANDING_SRV:-/srv/landing}" "$keep_live" 2>"$cmd_err"); then
+    notify landing_events FAIL "$(compose_failed)"; return 1
+  fi
+  read -r n o7 o2 m <<<"$(tr -s ' \t\r' ' ' <<<"$ans")"
+  if ! [[ "$n $o7 $o2 $m" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]]; then notify landing_events FAIL "unexpected answer"; return 1; fi
+  [ "$o7" -eq 0 ] || { fails+=("$o7 raw events file(s) not written for more than 7 days – is the ottimo-landing-events@ timer running? (AC5)"); keys+=(raw-7d); }
+  if [ "$le" = off ] && [ "$o2" -gt 0 ]; then
+    fails+=("counting is off but $o2 raw events file(s) are older than 48 h – keep the daily timer enabled until /data/events is empty"); keys+=(off-48h)
+  fi
+  if [ "$m" -gt 0 ] && ! grep -qE '^[[:space:]]*path_regexp \^/e/1/' "$cf" 2>/dev/null; then
+    fails+=("the running landing ships the counting module but the mounted Caddyfile.landing has no /e/1/ route – roll the image back before the bundle (README 12.4)"); keys+=(no-route)
+  fi
+  if [ "${#fails[@]}" -gt 0 ]; then
+    rk=$(IFS=,; printf '%s' "${keys[*]}"); msg=$(printf '%s; ' "${fails[@]}"); notify landing_events FAIL "${msg%; }" "" "$rk"; return 1
+  fi
+  if [ "$m" -gt 0 ]; then m=", counting module with its /e/1/ route"; else m=""; fi
+  notify landing_events OK "counting $le, $n raw events file(s), none older than 7 days$m"
+}
+
 # Full run (timer): v1.0.3 checks first, then the LP-v2 price checks (merge lp-v2-main, ARC 04/11), then v1.0.4 (P4-04),
 # then v1.0.5 (sshkeys, journal).
-if [ "$#" -gt 0 ]; then checks=("$@"); full=0; else checks=(containers j16 backup disk mem tls http5xx email_dead email_missing email_changes email_ascii pricelimit pricegap priceswitch email_config db_triggers sshkeys journal); full=1; fi
+if [ "$#" -gt 0 ]; then checks=("$@"); full=0; else checks=(containers j16 backup disk mem tls http5xx email_dead email_missing email_changes email_ascii pricelimit pricegap priceswitch email_config db_triggers sshkeys journal landing_events); full=1; fi
 rc=0
 failed=""
 for c in "${checks[@]}"; do
@@ -936,6 +978,7 @@ for c in "${checks[@]}"; do
     priceswitch) check_priceswitch || ok=0 ;;
     sshkeys) check_sshkeys || ok=0 ;;
     journal) check_journal || ok=0 ;;
+    landing_events) check_landing_events || ok=0 ;;
     *) echo "unknown check: $c" >&2; rc=2; continue ;;
   esac
   if [ "$ok" -eq 0 ]; then failed+=" $c"; [ "$rc" -eq 2 ] || rc=1; fi

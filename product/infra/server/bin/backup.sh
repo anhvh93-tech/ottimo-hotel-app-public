@@ -14,6 +14,8 @@
 #   privacy-notice-<UTC stamp>.log.age state/privacy-notice.log (publish-privacy-notice.sh: operator ids, landing tags,
 #                                      page hashes – no guest data), the source deploy-landing.sh compares privacy page
 #                                      bytes with (ARC FB-R3-ARC-OPS-CWD-02). Only when the stack has the file.
+#   landing-daily-<UTC stamp>.tar.age  state/landing-events/ – FB-INV-014 daily counting totals (CSV, numbers only; the
+#                                      raw /e/ log is never backed up). Only when the stack has them.
 #   <file>.sha256                      checksum of the encrypted file
 # Every file is encrypted with `age` to the PUBLIC key(s) in $OTTIMO_HOME/backup/recipients.txt (SR-BAK-02). The
 # private key never lives on this server (INV + OPS password manager) – so nothing here can read a backup, and the
@@ -121,13 +123,25 @@ else
   log "no state/privacy-notice.log on this stack (no notice version published here yet) – nothing to save"
 fi
 
+# 4b. FB-INV-014 daily counting totals (state/landing-events/*.csv: dates, allowlist constants and counts only – no
+#     personal data; DATA spec B2 "kept, backed up"). The raw /e/ log (landing-events volume) is NEVER backed up (SEC
+#     FB-R3-SEC-DATA-06). No directory = counting never ran on this stack.
+le_files=()
+for f in landing-daily.csv landing-daily-flags.csv landing-daily-done.txt; do [ -f "$state/landing-events/$f" ] && le_files+=("$f"); done
+if [ "${#le_files[@]}" -gt 0 ]; then
+  tar -C "$state/landing-events" -cf - -- "${le_files[@]}" \
+    | encrypt_to "landing-daily-$stamp.tar" || die "landing-events totals"
+  publish "landing-daily-$stamp.tar"
+  log "landing-events daily totals saved"
+fi
+
 # 5. retention by age in seconds (header): < 7 days everything; Sunday (UTC) sets < 33 days; purge-journal < 40 days.
 #    A name without a full stamp is not ours and is left alone.
 DAY=86400 DAILY_KEEP_DAYS=7 WEEKLY_KEEP_DAYS=33 JOURNAL_KEEP_DAYS=40
 now=$(date -u +%s)
 shopt -s nullglob
 for f in "$BACKUP_DIR"/db-*.age "$BACKUP_DIR"/blobs-*.age "$BACKUP_DIR"/counts-*.age "$BACKUP_DIR"/purge-journal-*.age \
-  "$BACKUP_DIR"/privacy-notice-*.age; do
+  "$BACKUP_DIR"/privacy-notice-*.age "$BACKUP_DIR"/landing-daily-*.age; do
   base=$(basename "$f")
   [[ "$base" =~ -([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z\. ]] || continue
   t=$(date -u -d "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}" \

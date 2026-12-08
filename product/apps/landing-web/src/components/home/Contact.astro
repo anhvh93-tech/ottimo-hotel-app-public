@@ -22,19 +22,23 @@ const { t } = Astro.props;
     </div>
     <div class="c-main">
       <div class="actions">
-        <a class="btn btn-primary" href={links.zalo}><Icon name="chat" />{t.actions.chatOnZalo}</a>
+        <a class="btn btn-primary" href={links.zalo} data-track="zalo:contact"
+          ><Icon name="chat" />{t.actions.chatOnZalo}</a
+        >
       </div>
       <dl class="c-list">
         <div>
           <dt>Hotline</dt>
-          <dd><a href={links.tel}>{phoneShown(t.lang)}</a></dd>
+          <dd><a href={links.tel} data-track="call:contact">{phoneShown(t.lang)}</a></dd>
         </div>
         {
           site.contact.email && (
             <div>
               <dt>Email</dt>
               <dd>
-                <a href={links.mail(t.contact.mailSubject)}>{site.contact.email}</a>
+                <a href={links.mail(t.contact.mailSubject)} data-track="email:contact"
+                  >{site.contact.email}</a
+                >
               </dd>
             </div>
           )
@@ -44,7 +48,12 @@ const { t } = Astro.props;
             <div>
               <dt>Facebook</dt>
               <dd>
-                <a href={site.facebookUrl} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={site.facebookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-track="facebook:contact"
+                >
                   {t.contact.facebookLink}
                   <span class="sr">{t.actions.newTab}</span>
                 </a>
@@ -58,9 +67,13 @@ const { t } = Astro.props;
         <div class="more-body">
           <p>{t.contact.otherText} {site.phone.international}</p>
           <div class="actions">
-            <a class="btn btn-ghost btn-sm" href={links.whatsapp()}>WhatsApp</a>
-            <a class="btn btn-ghost btn-sm" href={links.telegram}>Telegram</a>
-            <a class="btn btn-ghost btn-sm" href={links.viber}>Viber</a>
+            <a class="btn btn-ghost btn-sm" href={links.whatsapp()} data-track="whatsapp:contact"
+              >WhatsApp</a
+            >
+            <a class="btn btn-ghost btn-sm" href={links.telegram} data-track="telegram:contact"
+              >Telegram</a
+            >
+            <a class="btn btn-ghost btn-sm" href={links.viber} data-track="viber:contact">Viber</a>
           </div>
         </div>
       </details>

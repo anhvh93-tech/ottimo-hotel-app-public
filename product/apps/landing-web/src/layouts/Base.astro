@@ -7,6 +7,8 @@ import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
 import LangSuggest from '../components/LangSuggest.astro';
 import StickyBar from '../components/StickyBar.astro';
+// @track = Track.astro (visit counting module) in builds that publish the notice, else an empty stand-in (astro.config.ts).
+import Track from '@track';
 import { HERO_SLIDES } from '../content/hero';
 import { photo, srcset } from '../content/photos';
 import type { Copy } from '../content/types';
@@ -57,6 +59,8 @@ const ogImage = absoluteUrl(OG_IMAGE.path);
 // LCP = first hero slide (INV 25/10: landscape only – content/hero.ts)
 const hero = photo(HERO_SLIDES[0]!);
 const heroPhone = hero.widths.filter((w) => w <= 960);
+// `pos` of the page-view count (FB-INV-014, DATA-spec A3 row 1): home, privacy notice or 404.
+const trackPage = !published ? 'notfound' : slug === '' ? 'home' : slug === 'privacy' ? 'privacy' : undefined;
 ---
 
 <!doctype html>
@@ -127,7 +131,7 @@ const heroPhone = hero.widths.filter((w) => w <= 960);
       )
     }
   </head>
-  <body id="top">
+  <body id="top" data-track-page={trackPage}>
     <a class="skip" href="#main">{t.skip}</a>
     <Header t={t} slug={slug} home={home} />
     <main id="main">
@@ -139,5 +143,6 @@ const heroPhone = hero.widths.filter((w) => w <= 960);
     <script>
       import '../scripts/main';
     </script>
+    <Track />
   </body>
 </html>

@@ -232,6 +232,8 @@ export interface Copy {
     links: string;
     place: string;
     privacy: string;
+    /** Visit counting line next to the notice link (FB-INV-014 C2; CPY final 08/12, SEC approved). */
+    counting: string;
     /** Legal line (INV 22/10): operator name, tax code and registered address come from site.json `legal`. */
     operator: string;
     taxCode: string;

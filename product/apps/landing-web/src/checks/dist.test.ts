@@ -15,7 +15,13 @@ import { PRIVACY_NOTICE } from '../content/privacy';
 import { ru as copyRu } from '../content/ru';
 import { vi as copyVi } from '../content/vi';
 import { zh as copyZh } from '../content/zh';
-import { BOOKING_REQUEST_ENABLED, PUBLIC_FORM_API_BASE } from '../lib/booking-request';
+import { COUNTING_SENTENCE } from '../content/counting.fixture';
+import {
+  BOOKING_REQUEST_ENABLED,
+  PUBLIC_FORM_API_BASE,
+  VISIT_COUNTING,
+} from '../lib/booking-request';
+import allow from '../lib/track-allowlist.json';
 import { HTML_LANG, INDEXABLE, LANGS, PREFIXED_LANGS, SITE_URL } from '../lib/i18n';
 
 // Every published language (FB-R4-FE-B-LPV2M-01: ko/zh/ru too – the notice is a legal text in all 5).
@@ -34,13 +40,36 @@ describe.each(builds)('$name', ({ name, form, live }) => {
       `${name}/ missing – run \`pnpm --filter @ottimo/landing-web build\` / \`build:booking-preview\``,
     );
   const d = checks.loadDist(dir);
+  // FB-INV-014: the counting module ships with the notice (VISIT_COUNTING), never in the review build.
+  const counting = name === 'dist' ? VISIT_COUNTING : name === 'dist-booking-live';
   const opts = {
     siteUrl: SITE_URL,
     langs: [...LANGS],
     indexable: name === 'dist' ? INDEXABLE : false,
     bookingRequest: form,
     apiOrigin: name === 'dist' ? PUBLIC_FORM_API_BASE : '',
+    counting,
+    allow,
   };
+
+  it('visit counting (FB-INV-014 AC1/AC7/AC8, SEC R5-07): valid data-track pairs, every contact/Maps/Facebook/#book link tagged, module ≤ 2 KB gzip on every page with the footer line – or no module and no line; no test switch', () => {
+    expect(checks.checkTracking(d, opts)).toEqual([]);
+  });
+  if (counting)
+    it('visit counting: footer.counting verbatim on every page, C1 sentence once on each privacy page (CPY final, SEC 08/12)', () => {
+      for (const p of d.html) {
+        const lang = (PREFIXED_LANGS as readonly string[]).includes(p.path.split('/')[1] ?? '')
+          ? (p.path.split('/')[1] as keyof typeof COPY)
+          : 'en';
+        expect(p.source, p.path).toContain(
+          `<span class="f-count">${COPY[lang].footer.counting}</span>`,
+        );
+      }
+      for (const l of LANGS) {
+        const page = d.html.find((p) => p.path === (l === 'en' ? '/privacy/' : `/${l}/privacy/`))!;
+        expect(page.source.split(COUNTING_SENTENCE[l]).length - 1, l).toBe(1);
+      }
+    });
 
   it('builds the home page and a 404 of every language (+ the privacy notice with the form) – LP-v2: en vi ko zh ru', () => {
     const pages = ['/', '/404/', ...PREFIXED_LANGS.flatMap((l) => [`/${l}/`, `/${l}/404/`])];
