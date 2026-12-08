@@ -282,7 +282,7 @@ jobs:
             product/infra/server/test/ops-check-journal.test.sh product/infra/server/test/postgres-log-terse.test.sh \
             product/infra/server/test/landing-events-daily.test.sh product/infra/server/test/landing-events-switch.test.sh \
             product/infra/server/test/deploy-landing-route.test.sh product/infra/server/test/guest-demographics.test.sh \
-            product/infra/server/test/lib-devdb.sh \
+            product/infra/server/test/lib-devdb.sh product/infra/server/test/landing-events-weekly.test.sh \
             product/infra/ci/check-confidential-paths.sh product/infra/ci/test-confidential-paths.sh \
             product/infra/caddy/*.sh product/infra/demo/*.sh product/infra/docker/*.sh \
             product/services/api/scripts/production-bootstrap.sh product/services/api/scripts/mfa-operator-reset.sh
@@ -323,6 +323,11 @@ jobs:
       # 7-day cap on and off.
       - name: landing-events-daily.sh (Vietnam day, CSV, flags, rerun, retention on and off)
         run: bash product/infra/server/test/landing-events-daily.test.sh
+      # FB-INV-014 (DATA B3, E2 tasks 5-6, AC7; ARC FB-R5-ARC-OPS-209-07): weekly summary from the daily CSV (flagged days
+      # out, smoke POST taken off, no week before) + Desk count of website requests per Vietnam day on a dev database
+      # (ottimo_readonly, READ ONLY, count only) + weekly-mail.mjs (recipient = EMAIL_FROM, text + brand html).
+      - name: landing-events-weekly.sh + website-requests-daily.sh (B3 text, Vietnam day, flags, smoke, mail path)
+        run: bash product/infra/server/test/landing-events-weekly.test.sh
       # SEC R5-05 / ADR-014 6.3 condition 4: counting is switched on only when the notice that describes it is served and
       # published (same bytes); ARC 209-03 volume writable; status prints no rolled file name (SEC OPS209-03).
       - name: landing-events.sh on/off guard (notice served and published before counting)

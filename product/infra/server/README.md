@@ -527,14 +527,60 @@ Chỉ làm trên **production**. Staging luôn để `LANDING_EVENTS=off`: khôn
 1. Chạy `… landing-events.sh off`. Lệnh ghi `off` và dựng lại container. Smoke: trả 204 và tệp events không thêm dòng. Lệnh in số tệp events còn lại và ngày của tệp cũ nhất.
 2. Nếu cần quay lui image, chạy `deploy-landing.sh --rollback`. Lệnh này từ chối khi `LANDING_EVENTS` còn `on`.
 3. **Không** tắt timer khi `/data/events` còn tệp. Lần chạy kế (00:15) cộng các ngày còn lại rồi xóa tệp. Tệp nào không cộng được (ví dụ có dòng không đọc được giờ) thì bị xóa khi không được ghi quá 7 ngày. `ops-check` FAIL nếu sau `off` còn tệp quá 48 giờ.
-4. Chỉ tắt timer (`systemctl disable --now ottimo-landing-events@ottimo-prod.timer`) khi `landing-events.sh status` báo `events files: none`. Không xóa CSV tổng: tệp chỉ có số.
+4. Chỉ tắt timer (`systemctl disable --now ottimo-landing-events@ottimo-prod.timer`) khi `landing-events.sh status` báo `events files: none`. Không xóa CSV tổng: tệp chỉ có số. Timer tóm tắt tuần (`ottimo-landing-events-weekly@ottimo-prod.timer`) tắt cùng lúc nếu ngừng đếm lâu dài; để lại thì mỗi thứ Hai vẫn gửi tóm tắt, dòng 9 ghi số ngày thiếu dữ liệu.
 5. Quay lui **bundle `infra/`** về bản không có route `/e/` (ARC 209-11): lùi image landing về bản **không có module đếm** trước, rồi mới lùi bundle. Nếu làm ngược, Caddy dựng lại với Caddyfile cũ thì tín hiệu `/e/1/…` của trình duyệt vào log `main` (IP /24). `ops-check.sh landing_events` báo FAIL khi image đang chạy có module đếm mà Caddyfile đang mount không có route.
 
 **Lưu ý**
 - Deploy landing mới khi đang `on`: `deploy-landing.sh` kiểm image mới vẫn có câu đếm (en/vi) và dòng chân trang. Thiếu thì lệnh từ chối; khi đó chạy `landing-events.sh off` trước.
 - Nhãn mới trong image mới vẫn cần chạy `publish-privacy-notice.sh` như mọi lần (12.3).
 - Đầu ra của các script chỉ có số đếm, ngày và tên nhóm. Không dán log thô hay tên tệp xoay vào chat hay báo cáo.
-- Tóm tắt tuần (`landing-events-weekly`, DATA B3) và đếm `website_booking_request` theo ngày (E2 việc 6) **chưa có** trong gói này. Mốc: phải có trước thứ Hai đầu tiên sau khi bật `on` (ARC 209-07). Trong lúc chờ, ORC/DATA nhờ OPS đọc `landing-daily.csv` trên máy chủ, chỉ lấy số tổng.
+- Tóm tắt tuần và đếm yêu cầu website theo ngày: mục "Tóm tắt tuần" ngay dưới (ARC 209-07, QC P1).
+
+**Tóm tắt tuần + đếm yêu cầu website theo ngày** (DATA B3, E2 việc 5–6, AC7; chỉ production)
+
+Thành phần (đều trong bundle `infra/server/`):
+- `bin/landing-events-weekly.sh` – tóm tắt tuần **thứ Hai–Chủ nhật vừa qua** (giờ VN) so với tuần trước, đúng khuôn 9 dòng B3 + 3 câu cuối. Quy tắc tính nằm trong `landing-events/weekly.jq`:
+  - đọc `state/landing-events/landing-daily.csv`, `landing-daily-flags.csv`, `landing-daily-done.txt` (do script ngày ghi). Một ngày "có dữ liệu" khi có trong `done` (ngày 0 tín hiệu vẫn tính);
+  - ngày có cờ `spike` / `dominant` / `dominant_pv` bị loại khỏi **mọi** số của tuần và được nêu ngày ở dòng 9; ngày thiếu dữ liệu cũng được nêu;
+  - mỗi lượt smoke POST trả 204 trong `state/landing-events.log` trừ đúng 1 khỏi `pv/home/en/direct/d` của ngày VN đó (không xuống dưới 0); dòng 9 ghi "đã trừ <n> lượt thử" (SEC R5-05). Smoke hỏng (`code=000`…) không trừ;
+  - so sánh dòng 1 = so **trung bình mỗi ngày dùng được** của hai tuần (bằng so tổng khi cả hai đủ 7 ngày; dòng 9 ghi khi số ngày khác nhau). Tuần trước không có ngày nào → "chưa có tuần trước", không chia cho 0. Tuần đầu (07–13/12) sẽ ra đúng như vậy;
+  - "trên 100 lượt xem" = trên 100 lượt xem trang chủ (`pv/home`, mọi nguồn), làm tròn; không có lượt xem → "–";
+  - gửi email multipart (text/plain đúng khuôn + text/html theo brand: chữ Ink trên nền Ivory, tiêu đề Lora, nội dung Be Vietnam Pro, một đường kẻ Light Oak, không emoji) tới **hộp thư chung = `EMAIL_FROM` của stack** (`info@` trên production), qua đường SMTP relay của worker: chương trình `landing-events/weekly-mail.mjs` chạy trong một container worker dùng một lần (`dc run --rm --no-deps … worker`, như `mail-test.mjs`). Địa chỉ không nằm trong tham số, stdin của script hay log; script không ghi bản tóm tắt ra đĩa.
+- `bin/website-requests-daily.sh` + `website-requests-daily.sql` – số yêu cầu website nhận trong Desk theo **ngày tạo giờ VN**, một cơ sở. Role `ottimo_readonly`, giao dịch READ ONLY + ROLLBACK, `psql -X`, dòng gác như `ops-check` + quyền SELECT; chỉ `count(*)`. Đầu ra đúng một dòng `YYYY-MM-DD|<n>` mỗi ngày (ngày không có in 0). Không đếm `status = spam` và dòng `declined / erased_on_request` (dấu vết duy nhất còn lại của yêu cầu thử US-155 sau khi xóa – nên yêu cầu xóa dữ liệu thật của khách cũng bị bỏ, hiếm). Mã thoát: 0 · 1 lỗi DB/gác · 2 tham số sai · 3 không có đúng một cơ sở.
+- `systemd/ottimo-landing-events-weekly@.service` + `.timer` – thứ Hai 08:00 giờ VN, `Persistent=true`, chạy bằng `ottimo`, `UMask 0077`, `NoNewPrivileges`, `PrivateTmp` (như unit ngày).
+
+Lỗi và cảnh báo (`journalctl -t ottimo-alert`, unit `failed`, thoát 1):
+- thiếu CSV / cờ / `done` hoặc sai định dạng của script ngày → **không gửi**;
+- đếm Desk lỗi → **vẫn gửi** tóm tắt, dòng 6 ghi "không đọc được" (dòng 9 ghi lại), rồi báo lỗi. Lý do: INV vẫn nhận số web đúng sáng thứ Hai, lỗi DB được báo riêng;
+- gửi email lỗi.
+- Trước khi in hay gửi, script từ chối nếu văn bản có `events-<số>` (tên tệp xoay) hoặc `@`.
+
+Lệnh chạy tay (deploy user, không ghi gì):
+
+```
+# số yêu cầu website theo ngày VN (stack nào cũng chạy được, tối đa 62 ngày)
+cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/website-requests-daily.sh --property DLT --from 2026-12-07 --to 2026-12-13
+# văn bản tóm tắt tuần ra màn hình, KHÔNG gửi (ORC dán khi trình INV); bỏ --week = tuần vừa qua
+cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/landing-events-weekly.sh --property DLT --week 2026-12-07 --print
+# gửi lại email của một tuần
+cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/landing-events-weekly.sh --property DLT --week 2026-12-07
+```
+
+Cài một lần (sau khi làm mới bundle `infra/` của production như 13.1 – bundle phải có 2 script, `website-requests-daily.sql`, `landing-events/weekly.jq`, `landing-events/weekly-mail.mjs` và 2 unit mới; `git diff <bản đang chạy> -- product/infra` khác rỗng là phải làm mới):
+
+```
+# root
+install -m 0644 /opt/ottimo-prod/infra/server/systemd/ottimo-landing-events-weekly@.service /opt/ottimo-prod/infra/server/systemd/ottimo-landing-events-weekly@.timer /etc/systemd/system/ \
+  && systemctl daemon-reload && systemctl enable --now ottimo-landing-events-weekly@ottimo-prod.timer
+```
+
+Kiểm sau khi cài:
+- `systemctl list-timers 'ottimo-landing-events-weekly@*'` → lần chạy kế là thứ Hai 08:00 (+07);
+- `… website-requests-daily.sh --property DLT --from <thứ Hai> --to <hôm qua>` → mỗi ngày một dòng, thoát 0;
+- trước 14/12 (tuần 07–13/12 chưa hết, script từ chối): `… landing-events-weekly.sh --property DLT --week 2026-11-30 --print` → thoát 0, đủ 9 dòng toàn số 0, dòng 9 "thiếu dữ liệu 7 ngày …" (kiểm đường đọc CSV + đếm Desk, không gửi gì);
+- từ 14/12: `… --week 2026-12-07 --print` → dòng 9 có "thiếu dữ liệu 1 ngày (07/12)", "tuần trước không có dữ liệu", "đã trừ 1 lượt thử";
+- sáng thứ Hai 14/12: `journalctl -u ottimo-landing-events-weekly@ottimo-prod --since today` có `summary sent to the shared mailbox`, không có `ALERT`; email có trong hộp thư chung. Không dán email hay log vào repo; báo cáo OPS chỉ ghi "đã gửi, ngày, mã thoát".
+- Test: `server/test/landing-events-weekly.test.sh` (CI job `infra-scripts`).
 
 ### 12.5 Báo cáo nhân khẩu học khách – `guest-demographics.sh` (FB-INV-014 phần 2)
 
