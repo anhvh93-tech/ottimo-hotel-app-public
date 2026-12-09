@@ -1,0 +1,12 @@
+# Monday 08:00 Vietnam time (DATA spec B3): the daily count of Sunday ran at 00:15. Persistent = run at boot if the
+# server was off at that time.
+[Unit]
+Description=OTTIMO landing events weekly summary of /opt/%i, Monday 08:00 Vietnam time
+
+[Timer]
+OnCalendar=Mon *-*-* 08:00:00 Asia/Ho_Chi_Minh
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

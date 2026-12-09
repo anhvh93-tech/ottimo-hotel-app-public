@@ -19,3 +19,5 @@ UMask=0077
 PrivateTmp=true
 NoNewPrivileges=true
 Nice=10
+# ARC WK-04 (a): a hung docker call never holds the unit (and the next run) forever.
+TimeoutStartSec=15min

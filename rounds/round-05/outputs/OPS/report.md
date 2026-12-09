@@ -1044,3 +1044,60 @@ Theo README 12.4 và QC `rounds/round-05/qc/fb-inv-014-qc-gate.md`. Chỉ ghi s�
 | S8 bản sao lưu đêm đầu | – | chờ |
 
 Rollback: `landing-events.sh off` trước, rồi `deploy-landing.sh --rollback` (về `sha-f8791cf83b63`); giữ timer tới khi `events files: none`.
+
+### 23.9 ARC 209-07 phần còn lại (QC P1): tóm tắt tuần + đếm yêu cầu website theo ngày (08/12, nhánh `r5-landing-weekly`)
+
+Mốc: chạy được trên production trước thứ Hai 14/12/2026 (bật `on` 08/12 15:47).
+
+Đã làm:
+- `infra/server/website-requests-daily.sql` + `bin/website-requests-daily.sh` (E2 việc 6):
+  - đếm `website_booking_request` theo ngày tạo giờ VN, một cơ sở (`--property DLT --from … --to …`, tối đa 62 ngày);
+  - role `ottimo_readonly`, READ ONLY + ROLLBACK, `psql -X`, dòng gác `ro-ok` + `priv-ok`;
+  - chỉ `count(*)`; đúng một dòng `YYYY-MM-DD|<n>` mỗi ngày, ngày trống in 0;
+  - chạy tay được trên mọi stack.
+- `bin/landing-events-weekly.sh` + `landing-events/weekly.jq` + `landing-events/weekly-mail.mjs` (B3, E2 việc 5):
+  - khuôn 9 dòng + 3 câu cuối; có `--week <thứ Hai>` và `--print`;
+  - ngày có cờ `spike`/`dominant`/`dominant_pv` bị loại và được nêu; ngày thiếu dữ liệu được nêu;
+  - trừ smoke 204 theo `state/landing-events.log`; so sánh theo trung bình mỗi ngày;
+  - email multipart theo brand, gửi tới `EMAIL_FROM` qua worker dùng một lần;
+  - không ghi tệp nào.
+- `systemd/ottimo-landing-events-weekly@.service/.timer`: thứ Hai 08:00 `Asia/Ho_Chi_Minh`, `Persistent=true`, gia cố như unit ngày. Unit ngày không có `OnFailure`, nên unit tuần cũng không có; cảnh báo đi qua `ottimo-alert`.
+- `test/landing-events-weekly.test.sh`, nối vào CI job `infra-scripts` ở hai chỗ (danh sách shellcheck + một step riêng).
+- README 12.4: thêm phần "Tóm tắt tuần + đếm yêu cầu website theo ngày" thay câu "chưa có trong gói này"; thêm một câu về timer tuần ở bước quay lui 4.
+- Không đổi `landing-events-daily.sh`.
+
+Kiểm đã chạy (máy OPS, Docker, DB dev thật qua `lib-devdb.sh`):
+- `landing-events-weekly.test.sh`: **48 ok, 0 failed**.
+  - Ranh giới ngày VN: 16:59:59Z thuộc cùng ngày, 17:00:00Z thuộc ngày sau, kiểm ở cả hai đầu tuần.
+  - Không đếm spam, yêu cầu đã xóa, cơ sở khác.
+  - Văn bản tuần đầu 07–13/12 đúng từng dòng; tuần 14–20/12 so −11 %.
+  - Lỗi DB: vẫn gửi, rồi thoát 1. Thiếu CSV hay CSV sai: thoát 1, không gửi.
+  - Từ chối staging và từ chối biến test trên `/opt/ottimo-prod`.
+  - Màu HTML chỉ gồm #2B2B28, #B08D57, #F4F0E8.
+  - Không có `events-<số>` và không có `@` trong đầu ra.
+- `landing-events-daily.test.sh`: 38 passed, 0 failed (chạy lại, không hồi quy).
+- shellcheck v0.10.0 `-x -S warning` trên `bin/*.sh` và `test/*.sh`: sạch.
+
+Giả định:
+- **Lọc smoke trong DB:** sau khi xóa (WR8), yêu cầu thử US-155 chỉ còn dấu `declined` + `erased_on_request`. Schema không có cờ test, nên mọi dòng `erased_on_request` đều bị loại, kể cả yêu cầu xóa dữ liệu thật của khách (hiếm). `spam` cũng không tính là "yêu cầu nhận trong Desk".
+- **Người nhận:** `EMAIL_FROM` của stack (`info@ottimo.vn` = hộp thư chung). Địa chỉ đọc trong container worker, không qua argv, không qua log. Không thêm biến `.env` mới.
+- **Số của tuần** chỉ tính các ngày dùng được (có trong `done`, không có cờ). Tỉ lệ "trên 100 lượt xem" tính trên lượt xem trang chủ (mọi nguồn). Dòng 3 (ngôn ngữ, thiết bị) tính trên lượt xem trang.
+- Unit truyền `--property DLT` (một cơ sở).
+
+Việc trên máy chủ (ORC, trước 14/12):
+1. Sao lưu bundle cũ và làm mới bundle `infra/` của production như 13.1, sau khi gộp nhánh.
+2. Cài unit bằng root theo README 12.4.
+3. Kiểm trước 14/12 bằng `--week 2026-11-30 --print`. Tuần 07–13/12 bị từ chối tới khi hết tuần. Kết quả mong đợi: thoát 0, toàn số 0, "thiếu dữ liệu 7 ngày". Cùng lúc chạy `website-requests-daily.sh --property DLT --from 2026-12-07 --to <hôm qua>`.
+4. Sáng 14/12 kiểm `journalctl -u ottimo-landing-events-weekly@ottimo-prod`, rồi kiểm email trong hộp thư chung. Ghi vào báo cáo "chạy, ngày, mã thoát", không dán văn bản email.
+
+Phản hồi review (`ARC-on-ops-weekly.md` ĐCĐK, `SEC-on-ops-weekly.md` ĐẠT), sửa trong cùng PR:
+- Đã sửa:
+  - **WK-02:** tuần này không có ngày dùng được thì dòng 1 in "không so được", không in "−100 %".
+  - **WK-04:** thêm `TimeoutStartSec=15min` cho unit tuần và unit ngày; bọc `dc run` bằng `timeout 300`; thêm `After=ottimo-landing-events@%i.service` cho unit tuần.
+  - **WK-06:** cảnh báo ghi mã thoát và dòng stderr cuối nếu dòng đó an toàn; nếu không thì ghi "stderr withheld".
+  - **SEC S4:** phần khởi tạo của `weekly-mail.mjs` bọc trong try/catch, lỗi chỉ in một dòng `failed (setup)`.
+- Chưa làm: WK-01 (chờ DATA chọn); WK-07 và SEC S1–S3 vào backlog.
+- Test chạy lại:
+  - `landing-events-weekly.test.sh`: **55 ok, 0 failed** (thêm B5, E7b, E8b–d, M8, U);
+  - `landing-events-daily.test.sh`: 38 passed, 0 failed;
+  - shellcheck: sạch.
