@@ -1039,7 +1039,7 @@ Theo README 12.4 và QC `rounds/round-05/qc/fb-inv-014-qc-gate.md`. Chỉ ghi s�
 | S3 CSP trong trình duyệt thật | 15:50 | POST `/e/1/…` 204; 0 lỗi console; 0 request ra domain khác; cookie, localStorage, sessionStorage rỗng; `Set-Cookie` trên `/` = 0; chân trang có "No cookies. Visits are counted as daily totals only." |
 | S4 `Sec-GPC: 1` | 15:52 | 204, số dòng giữ 3 |
 | S5 form web | 15:53 | form hiện và bật nút gửi; readiness của B2 không còn `PUBLIC_FORM_NOT_READY`. **Chưa** gửi yêu cầu thử: cần đăng nhập Desk để từ chối, việc của OWN/MGR |
-| S6 sáng 09/12 | – | chờ |
+| S6 sáng 09/12 | 00:16 | Đã cộng ngày 08/12 (4 tín hiệu, 3 dòng CSV). Thoát 1: `bad_line 5`, là lượt chuyển hướng HTTP→HTTPS lọt vào tệp events (BUG-R5-020, P2). Không lộ dữ liệu; số đếm đúng (DATA trừ 1 lượt smoke). |
 | S7 16/12 | – | chờ |
 | S8 bản sao lưu đêm đầu | – | chờ |
 

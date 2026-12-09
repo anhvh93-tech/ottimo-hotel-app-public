@@ -1024,3 +1024,10 @@
   - Nếu đồng hồ giả trôi vài ms trước lúc xác nhận, mốc "+24 h" nằm sau `02:00:00.000`. Tick đúng phút đó khi ấy chưa tới hạn, nên `t01Images` = 0.
   - Đề xuất: đọc `confirmed_at` thật từ DB rồi tick tại `confirmed_at + 24 h`, hoặc tick sau mốc 1 giây. Kèm một ca biên đúng ms nếu luật yêu cầu "≥".
 - **Bằng chứng:** log job CI lượt 1 (GitHub Actions), dòng `FAIL test/integration/registration-flow.test.ts > … BUG-R2-036`.
+
+### BUG-R5-020 – Tệp events ghi cả lượt chuyển hướng HTTP→HTTPS (P2, FB-INV-014)
+- **Phát hiện:** ORC, S6 sáng 09/12. Lượt cộng ngày 08/12 chạy lúc 00:16, thoát 1 (`bad_line 5`) và gửi cảnh báo.
+- **Hiện tượng:** `events.log` có các dòng `GET /` trả 308, `HTTP/1.1`, host `ottimo.vn`, không query, ở nhiều giờ khác nhau. Có vẻ đó là lượt chuyển hướng tự động từ cổng 80 sang HTTPS. Đặc tả chỉ cho tệp này nhận tín hiệu `/e/1/…` hợp lệ.
+- **Mức độ:** không lộ dữ liệu. Dòng chỉ có các khóa đã lọc (`request{proto, method, host, uri}`, `ts` cắt tới giờ), không IP, không header. Số đếm vẫn đúng vì script loại các dòng này. Nhưng mỗi đêm script thoát 1 và gửi cảnh báo, che mất lỗi thật.
+- **Hướng sửa (OPS, SEC review):** cho lượt chuyển hướng cổng 80 ghi vào logger `main` hoặc không ghi (`log_name`/`log_skip` cho site `http://`). Thêm ca vào `infra/ci/check-caddy-landing.sh`: GET `http://` → 308, tệp events không thêm dòng.
+- **Trạng thái:** Open.
