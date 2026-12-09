@@ -1101,3 +1101,21 @@ Phản hồi review (`ARC-on-ops-weekly.md` ĐCĐK, `SEC-on-ops-weekly.md` ĐẠ
   - `landing-events-weekly.test.sh`: **55 ok, 0 failed** (thêm B5, E7b, E8b–d, M8, U);
   - `landing-events-daily.test.sh`: 38 passed, 0 failed;
   - shellcheck: sạch.
+
+### 23.10 Production – PR #212 lên máy chủ + WK-03 (09/12, ORC chạy theo INV OK trong chat 09/12)
+
+Chỉ ghi số, ngày và mã thoát.
+
+| Bước | Giờ (VN) | Kết quả |
+|---|---|---|
+| Kiểm stack | 10:01 | `APP_ENV=production`; `landing_tag=sha-54156032b48f`; timer ngày enabled |
+| Làm mới bundle `infra/` từ `main` @ `b9044069` | 10:02 | bundle cũ lưu vào `/root/ottimo-prod-bundles/` (bản `54156032`); `chown root:root`, `go-w`, `bin/*` 0755; `dc … config -q` OK |
+| Cài unit | 10:02 | `ottimo-landing-events@.*` (thêm `TimeoutStartSec`) + `ottimo-landing-events-weekly@.*`, `daemon-reload` |
+| `ops-check.sh landing_events` | 10:02 | ok, exit 0 |
+| `landing-events.sh status` | 10:02 | `.env` on, container on, 1 tệp, timer ngày enabled, exit 0 |
+| `website-requests-daily.sh --property DLT --from 2026-11-30 --to 2026-12-08` | 10:02 | 9 dòng, mọi ngày 0, exit 0 |
+| `landing-events-weekly.sh --property DLT --print` | 10:02 | tuần 30/11–06/12, khuôn đủ 9 dòng, mọi số 0, dòng 9 "thiếu dữ liệu 7 ngày", exit 0 |
+| Bật timer tuần | 10:02 | enabled; lần chạy kế thứ Hai 14/12 08:00 VN |
+| **WK-03** `systemctl start ottimo-landing-events-weekly@ottimo-prod.service` | 10:02 | `Result=success`, exit 0, journal: "summary sent to the shared mailbox" |
+
+Còn chờ: OWN/INV xác nhận mail đã tới hộp thư chung và hiển thị đúng brand (ORC không có quyền đọc hộp thư). Quay lui: `systemctl disable --now ottimo-landing-events-weekly@ottimo-prod.timer`, chép lại bundle cũ ở `/root/ottimo-prod-bundles/` (cùng cờ `rsync`), cài lại unit cũ, `daemon-reload`.
