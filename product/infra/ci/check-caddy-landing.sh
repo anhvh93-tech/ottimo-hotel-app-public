@@ -35,6 +35,10 @@
 #     http.log.access.main with IP /24; events lines carry only the allowed keys, ts to the hour UTC, no query;
 #     aggregate.jq counts the real lines; off (default): /e/* 204, nothing logged, no events file; LANDING_EVENTS=yes
 #     does not adapt
+#   - no redirect in the events file (BUG-R5-020): HTTP→HTTPS 308 of the main host (with and without port in Host, with a
+#     query, the 08/12 production case "GET / HTTP/1.1, Host = LANDING_HOST, no query"), the www redirects (308 + 301) and
+#     the site's own 301 (/en, /en/…, /book/, /vi/book/) – the events file gets no new line after each; the 308 of the main
+#     host stays on stdout as http.log.access.main with IP /24
 # Needs Docker + curl. Exit 0 = ok, 1 = a rule is broken. CHECK_LANDING_CADDYFILE runs the checks on another file
 # (only to show that a check goes red on an older Caddyfile).
 set -Eeuo pipefail
@@ -46,6 +50,7 @@ port="${CHECK_LANDING_PORT:-28643}"
 port_off="${CHECK_LANDING_PORT_OFF:-28644}"
 port_stg="${CHECK_LANDING_PORT_STG:-28645}"
 port_roll="${CHECK_LANDING_PORT_ROLL:-28646}"
+port_http="${CHECK_LANDING_PORT_HTTP:-28647}"
 net="ottimo-landing-check-$$"
 work=$(mktemp -d "${TMPDIR:-/tmp}/landing-check.XXXXXX")
 fails=0
@@ -87,13 +92,13 @@ EOF
 chmod -R a+rX "$work"
 docker network create "$net" >/dev/null
 docker run -d --name "$net-api" --network "$net" --network-alias api -v "$work/api.caddy:/etc/caddy/Caddyfile:ro" "$CADDY_IMAGE" >/dev/null
-run_landing() { # name host-port api-switch [access-snippet]   (LE=on|off → LANDING_EVENTS; unset = not passed)
+run_landing() { # name host-port api-switch [access-snippet]   (LE=on|off → LANDING_EVENTS; unset = not passed; HP = host port for :80)
   docker run -d --name "$1" --network "$net" -e LANDING_HOST=landing.localhost -e LANDING_WWW_HOST=www.landing.localhost \
     -e ACME_EMAIL=ops@example.invalid -e LANDING_PUBLIC_API="$3" ${LE:+-e LANDING_EVENTS="$LE"} \
     -v "$caddyfile:/etc/caddy/Caddyfile:ro" -v "$work/site:/srv/landing:ro" -v "${4:-$work/access}:/run/secrets/landing_access:ro" \
-    -p "127.0.0.1:$2:443" "$CADDY_IMAGE" >/dev/null
+    -p "127.0.0.1:$2:443" ${HP:+-p "127.0.0.1:$HP:80"} "$CADDY_IMAGE" >/dev/null
 }
-LE=on run_landing "$net-on" "$port" on
+LE=on HP="$port_http" run_landing "$net-on" "$port" on
 run_landing "$net-off" "$port_off" ''
 run_landing "$net-stg" "$port_stg" on "$work/access-stg"
 sleep 4
@@ -346,6 +351,38 @@ grep '"uri":"/"' <<<"$so" | grep -q '"logger":"http.log.access.main"' && grep -q
 grep '"uri":"/"' <<<"$so" | grep -q '"remote_ip":"[0-9.]*\.0"' && ok "stdout still masks the client address to /24" || bad "stdout: IP /24 mask missing"
 grep -q '"uri":"/' <<<"$(events_file "$net-on" | grep -v '"uri":"/e/')" && bad "a page request reached the events file" \
   || ok "no page request in the events file"
+# 5b. BUG-R5-020: no redirect ever reaches the events file. On 08/12 production wrote 8 lines "GET / → 308, HTTP/1.1,
+#     host = LANDING_HOST, no query" there: Caddy's automatic HTTP→HTTPS redirect on :80 skips `log_name main`, and
+#     loggers are keyed by host name, so it went to both loggers of the host. Each case: the events file has no new line.
+ev_lines() { events_file "$net-on" | grep -c . || true; }
+redir_case() { # label want-code want-location curl-args…
+  local label="$1" code="$2" loc="$3" before out; shift 3
+  before=$(ev_lines)
+  out=$(curl --silent --insecure --max-time 15 --retry 3 --retry-delay 1 --retry-all-errors --path-as-is \
+    --resolve "landing.localhost:$port_http:127.0.0.1" --resolve "www.landing.localhost:$port_http:127.0.0.1" \
+    --resolve "landing.localhost:$port:127.0.0.1" --resolve "www.landing.localhost:$port:127.0.0.1" \
+    -o /dev/null -w '%{http_code} %{redirect_url}' "$@" || true)
+  sleep 0.5
+  if [ "$out" = "$code $loc" ] && [ "$(ev_lines)" = "$before" ]; then ok "redirect not in the events file: $label → $code"
+  else bad "redirect $label → $out (expected $code $loc), events lines $before → $(ev_lines)"; fi
+}
+redir_case "08/12 case: GET / HTTP/1.1, Host landing.localhost, no query" 308 https://landing.localhost/ \
+  --http1.1 -H 'Host: landing.localhost' "http://127.0.0.1:$port_http/"
+redir_case "GET http://landing.localhost:<port>/" 308 https://landing.localhost/ "http://landing.localhost:$port_http/"
+redir_case "GET http://…/rooms?utm_source=x" 308 'https://landing.localhost/rooms?utm_source=x' "http://landing.localhost:$port_http/rooms?utm_source=x"
+redir_case "POST http://…$good (a signal sent over HTTP)" 308 "https://landing.localhost$good" -X POST -H 'Content-Length: 0' "http://landing.localhost:$port_http$good"
+redir_case "GET http://www.…/" 308 https://www.landing.localhost/ "http://www.landing.localhost:$port_http/"
+redir_case "GET https://www.…/rooms" 301 https://landing.localhost/rooms "https://www.landing.localhost:$port/rooms"
+redir_case "redir /en" 301 "https://landing.localhost:$port/" "https://landing.localhost:$port/en"
+redir_case "redir /en/rooms" 301 "https://landing.localhost:$port/rooms" "https://landing.localhost:$port/en/rooms"
+redir_case "redir /book/" 301 "https://landing.localhost:$port/#book" "https://landing.localhost:$port/book/"
+redir_case "redir /vi/book/" 301 "https://landing.localhost:$port/vi/#book" "https://landing.localhost:$port/vi/book/"
+so=$(stdout_of "$net-on")
+jq -e -s 'any(.[]; .logger == "http.log.access.main" and .status == 308 and .request.host == "landing.localhost"
+    and .request.uri == "/" and (.request.remote_ip | test("^[0-9.]+\\.0$")))' <<<"$(grep '^{' <<<"$so")" >/dev/null 2>&1 \
+  && ok "the HTTP→HTTPS 308 stays on stdout as http.log.access.main, IP /24" || bad "the HTTP→HTTPS 308 is not on stdout as main with IP /24"
+grep '"uri":"/rooms' <<<"$so" | grep -q 'utm_source' && bad "a redirect's query reached stdout" || ok "redirect lines on stdout carry no query"
+ef=$(events_file "$net-on")
 # keys, time, query (SEC FB-R3-SEC-DATA-02; DATA B1 step 2)
 keys_ok=1
 while IFS= read -r l; do

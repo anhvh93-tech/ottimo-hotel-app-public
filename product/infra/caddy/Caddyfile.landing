@@ -199,6 +199,20 @@
 	header ?Cross-Origin-Resource-Policy "same-origin"
 }
 
+# HTTP→HTTPS of the main host, written out instead of Caddy's automatic redirect (BUG-R5-020): loggers are keyed by host
+# name, not by port, so the automatic redirect on :80 – which never runs `log_name main` – was written to BOTH loggers of
+# the host, `main` and `events` (8 `GET / 308` lines in the events file on 08/12). This site sets `log_name main` before
+# its only route, so a redirect line goes to stdout (IP /24) exactly as before and never to the events file. Same answer
+# as the automatic one (308, https, same path and query); ACME HTTP-01 still answers first (Caddy's TLS app).
+http://{$LANDING_HOST} {
+	log main {
+		import access_log_body
+	}
+	log_name main
+	header -Server
+	redir https://{$LANDING_HOST}{uri} 308
+}
+
 {$LANDING_WWW_HOST} {
 	import access_log
 	header -Server
