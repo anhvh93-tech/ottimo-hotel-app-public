@@ -1143,3 +1143,9 @@ INV xác nhận trong chat 09/12: mail đã tới hộp thư chung và hiển th
 5. Lượt cộng ngày đêm 10/12 (ngày 09/12) có thể vẫn thoát 1 vì các dòng 308 ghi **trước** giờ cài; lượt đêm 11/12 (ngày 10/12) phải thoát 0 với `bad_line 0`. Số đếm hai đêm đều đúng.
 
 **Quay lui:** chép lại bundle cũ (khối lệnh Q1–Q3, README 13.1), rồi chạy lại lệnh bước 3 (`--force-recreate`). Bản cũ chỉ làm lại lỗi P2 (dòng thừa, không lộ dữ liệu).
+
+#### 23.11a Đã cài BUG-R5-020 (09/12, ORC, INV OK "Fix and install both")
+- Staging 11:3x: làm mới bundle, `--force-recreate landing`, `http://` → 308, `LANDING_EVENTS` vẫn off.
+- Production 12:00: lưu bundle cũ (`infra-1a71e1b2-*`), làm mới bundle từ `main` @ `5c2e34b5`, `dc config -q` ok, `--force-recreate landing`, `LANDING_EVENTS=on` giữ nguyên.
+- Kiểm: 3 lượt `http://` trả 308, dòng events 27 → 27; `https://` 200, `/en` 301, www 301; log main có 3 dòng 308; mở trang bằng trình duyệt: events 27 → 28 (DATA trừ 1 `pv,home,en` ngày 09/12 – lượt kiểm của ORC); `landing-events.sh status` on/on, timer enabled; `ops-check landing_events` ok, exit 0.
+- Còn chờ: đêm 11/12 (cộng ngày 10/12) phải `bad_line 0`. Đêm 10/12 có thể còn thoát 1 vì dòng 308 ghi trước 12:00 ngày 09/12.
