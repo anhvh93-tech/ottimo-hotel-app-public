@@ -1118,4 +1118,4 @@ Chỉ ghi số, ngày và mã thoát.
 | Bật timer tuần | 10:02 | enabled; lần chạy kế thứ Hai 14/12 08:00 VN |
 | **WK-03** `systemctl start ottimo-landing-events-weekly@ottimo-prod.service` | 10:02 | `Result=success`, exit 0, journal: "summary sent to the shared mailbox" |
 
-Còn chờ: OWN/INV xác nhận mail đã tới hộp thư chung và hiển thị đúng brand (ORC không có quyền đọc hộp thư). Quay lui: `systemctl disable --now ottimo-landing-events-weekly@ottimo-prod.timer`, chép lại bundle cũ ở `/root/ottimo-prod-bundles/` (cùng cờ `rsync`), cài lại unit cũ, `daemon-reload`.
+INV xác nhận trong chat 09/12: mail đã tới hộp thư chung và hiển thị đúng. WK-03 đóng. Quay lui: `systemctl disable --now ottimo-landing-events-weekly@ottimo-prod.timer`, chép lại bundle cũ ở `/root/ottimo-prod-bundles/` (cùng cờ `rsync`), cài lại unit cũ, `daemon-reload`.
