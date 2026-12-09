@@ -1119,3 +1119,27 @@ Chỉ ghi số, ngày và mã thoát.
 | **WK-03** `systemctl start ottimo-landing-events-weekly@ottimo-prod.service` | 10:02 | `Result=success`, exit 0, journal: "summary sent to the shared mailbox" |
 
 INV xác nhận trong chat 09/12: mail đã tới hộp thư chung và hiển thị đúng. WK-03 đóng. Quay lui: `systemctl disable --now ottimo-landing-events-weekly@ottimo-prod.timer`, chép lại bundle cũ ở `/root/ottimo-prod-bundles/` (cùng cờ `rsync`), cài lại unit cũ, `daemon-reload`.
+
+### 23.11 BUG-R5-020 – lượt chuyển hướng HTTP→HTTPS lọt vào tệp events: sửa + cách cài production (09/12, nhánh `r5-bug-020-events-redirect`)
+
+**Nguyên nhân (tái hiện bằng Docker từ Caddyfile thật):** Caddy gán logger theo tên host, không theo cổng (`ottimo.vn → [main, events]`). Lượt chuyển hướng tự động trên :80 không đi qua `log_name main` nên được ghi vào cả `main` (stdout) lẫn `events` (tệp). Các `redir` 301 của site HTTPS không bị. **Sửa:** `Caddyfile.landing` thêm site `http://{$LANDING_HOST}` (`log main` + `log_name main` + `redir … 308`); server :80 chỉ còn logger `main`. Regex/allowlist, snippet `landing_events_*` và route-guard của `deploy-landing.sh` (ARC 209-04/11) không đổi. Ca kiểm mới: `infra/ci/check-caddy-landing.sh` mục 5b (chi tiết: bug-list BUG-R5-020).
+
+**Cài lên production (sau khi SEC duyệt và PR vào `main`; staging làm trước cùng cách, staging để `LANDING_EVENTS=off`):**
+
+1. Làm mới bundle `infra/` từ commit `main` có bản sửa, đúng README máy chủ 13.1 bước 1–4 và 6 (gói `git archive`, đối chiếu băm, sao lưu bundle cũ vào `/root/ottimo-prod-bundles/`, `rsync --checksum` chỉ vào `/opt/ottimo-prod/infra`, `chmod`, `diff -rq`, `dc --profile deploy config -q`). Không cần `init-secrets.sh` (không có secret mới).
+2. Ghi số dòng tệp events trước khi đổi:
+   `cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/dc --profile landing exec -T landing sh -c 'wc -l < /data/events/events.log'`
+3. Cho Caddy landing nạp Caddyfile mới, **giữ** `LANDING_EVENTS=on`, cùng tag:
+   `cd / && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/dc --profile landing up --detach --wait --wait-timeout 180 --force-recreate landing`
+   - Bắt buộc `--force-recreate`: Caddy chạy `admin off`, chỉ đọc Caddyfile lúc khởi động. `landing-events.sh on` (khi đã on) và `deploy-landing.sh` cùng tag đều gọi `dc up` không cờ này; compose thấy cấu hình dịch vụ không đổi nên để nguyên container cũ, Caddy vẫn chạy Caddyfile cũ. Ngoài ra `landing-events.sh on` lại sẽ gửi thêm một POST smoke (DATA phải trừ 1).
+   - Volume `landing-events` giữ nguyên; bộ đếm không tắt, chỉ mất tín hiệu trong vài giây container khởi động lại.
+4. Kiểm sau đó (chỉ ghi số và mã thoát):
+   - `curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://ottimo.vn/` → `308 https://ottimo.vn/`;
+   - đếm lại dòng tệp events như bước 2 → **không tăng** so với trước lệnh `curl` (lặp lại 2–3 lần với `http://ottimo.vn/rooms`);
+   - `journalctl` (hoặc `dc logs --since 5m landing`) có dòng 308 với logger `http.log.access.main`, IP /24;
+   - `curl -sS -o /dev/null -w '%{http_code}\n' https://ottimo.vn/` → 200; `https://ottimo.vn/en` → 301; `https://www.ottimo.vn/` → 301;
+   - mở `https://ottimo.vn/` bằng trình duyệt → tệp events tăng đúng 1 dòng (`pv`), stdout không có `"/e/1/`;
+   - `landing-events.sh status` → `.env` on, container on, timer ngày enabled, exit 0; `ops-check.sh landing_events` → ok, exit 0.
+5. Lượt cộng ngày đêm 10/12 (ngày 09/12) có thể vẫn thoát 1 vì các dòng 308 ghi **trước** giờ cài; lượt đêm 11/12 (ngày 10/12) phải thoát 0 với `bad_line 0`. Số đếm hai đêm đều đúng.
+
+**Quay lui:** chép lại bundle cũ (khối lệnh Q1–Q3, README 13.1), rồi chạy lại lệnh bước 3 (`--force-recreate`). Bản cũ chỉ làm lại lỗi P2 (dòng thừa, không lộ dữ liệu).

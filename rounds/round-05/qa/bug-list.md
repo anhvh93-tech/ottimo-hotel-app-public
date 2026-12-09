@@ -45,9 +45,9 @@
 |---|---|---|---|---|
 | P0 | 0 | 0 | 0 | 0 |
 | P1 | 2 | 0 | 0 | 2 (BUG-R5-003, BUG-R5-004) |
-| P2 | 7 | 2 (BUG-R5-002, BUG-R5-007) | 1 (BUG-R5-006) | 4 (BUG-R5-001, BUG-R5-008, BUG-R5-009, BUG-R5-017) |
+| P2 | 8 | 2 (BUG-R5-002, BUG-R5-007) | 2 (BUG-R5-006, BUG-R5-020 – chờ SEC + deploy) | 4 (BUG-R5-001, BUG-R5-008, BUG-R5-009, BUG-R5-017) |
 | P3 | 10 | 2 (BUG-R5-018, BUG-R5-019) | 1 (BUG-R5-005) | 7 (BUG-R5-010…016) |
-| **Tổng** | **19** | **4** | **2** | **13** |
+| **Tổng** | **20** | **4** | **3** | **13** |
 
 ## 2. Bảng lỗi
 
@@ -72,6 +72,7 @@
 | BUG-R5-017 | P2 | §12.4: trong một ngày OWN chỉ lưu được bảng `long_stay_cleaning_fee_by_room` một lần. Lần lưu thứ hai (thêm căn, sửa giá gõ nhầm) bị 422 "value already effective", Desk chỉ báo "Giá trị này chưa hợp lệ – kiểm tra lại." ở ô "Hiệu lực từ". Go-live guide 7.1 lại hướng dẫn "nhập từng căn, hiệu lực từ hôm nay" | PO/OPS (sửa guide 7.1) + FE (câu báo lỗi, UXD câu) + ARC (chốt có cho sửa trong ngày với bảng này không) | Đóng 20/11 (staging `b250cd37`, BE #203 + FE #202) |
 | BUG-R5-018 | P3 | Desk (react-router 7): trên mạng chậm, bấm lại cùng một mục menu khi trang lazy chưa tải xong thì mỗi lần bấm thêm một mục lịch sử trùng; phải Back nhiều lần mới rời trang. Phím `R` ở Sơ đồ phòng cũng thêm mục trùng (có từ trước) | FE (+ ARC, cùng FB-R5-ARC-BE-01) | Mới |
 | BUG-R5-019 | P3 | CI: test API `registration-flow.test.ts` "BUG-R2-036 / BR-609-01 …confirmed + 24 h on ANY tick" chập chờn – trượt 1 lần (`t01Images` = 0, chờ ≥ 1) ở CI `47971002278` lượt 1, lượt 2 đạt | BE (test) | Mới |
+| BUG-R5-020 | P2 | FB-INV-014: tệp `events` của landing production ghi cả lượt chuyển hướng HTTP→HTTPS tự động (`GET /` 308); script cộng ngày thoát 1 (`bad_line`) và cảnh báo mỗi đêm. Không lộ dữ liệu | OPS (+ SEC review) | Fixed – chờ SEC + deploy (PR nhánh `r5-bug-020-events-redirect`) |
 
 ## 3. Chi tiết
 
@@ -1030,4 +1031,7 @@
 - **Hiện tượng:** `events.log` có các dòng `GET /` trả 308, `HTTP/1.1`, host `ottimo.vn`, không query, ở nhiều giờ khác nhau. Có vẻ đó là lượt chuyển hướng tự động từ cổng 80 sang HTTPS. Đặc tả chỉ cho tệp này nhận tín hiệu `/e/1/…` hợp lệ.
 - **Mức độ:** không lộ dữ liệu. Dòng chỉ có các khóa đã lọc (`request{proto, method, host, uri}`, `ts` cắt tới giờ), không IP, không header. Số đếm vẫn đúng vì script loại các dòng này. Nhưng mỗi đêm script thoát 1 và gửi cảnh báo, che mất lỗi thật.
 - **Hướng sửa (OPS, SEC review):** cho lượt chuyển hướng cổng 80 ghi vào logger `main` hoặc không ghi (`log_name`/`log_skip` cho site `http://`). Thêm ca vào `infra/ci/check-caddy-landing.sh`: GET `http://` → 308, tệp events không thêm dòng.
-- **Trạng thái:** Open.
+- **Nguyên nhân thật (OPS 09/12, tái hiện bằng Docker từ Caddyfile thật, caddy 2.11.7 như image CI):** Caddy gán logger theo **tên host, không theo cổng** (`logs.logger_names`: `ottimo.vn → [main, events]`). Lượt chuyển hướng HTTP→HTTPS **tự động** trên :80 do Caddy tự sinh (server :80 riêng) không đi qua `log_name main` của site HTTPS, nên được ghi vào **cả hai** logger của host: một dòng ở stdout (`main`, IP /24) và một dòng trong tệp `events`. Mọi đường dẫn bị ảnh hưởng (query bị cắt đúng như bộ lọc). Các `redir` 301 trong site HTTPS (`/en`, `/en/…`, `/book/`, `/vi/book/`) và site www **không** bị: chúng chạy sau `log_name main` hoặc ở host khác. Bản Caddyfile cũ chạy trong check mới cho đúng hiện tượng: 4 dòng 308 vào tệp events, `aggregate.jq` báo `bad_line 4`.
+- **Cách sửa (`infra/caddy/Caddyfile.landing`):** viết rõ site `http://{$LANDING_HOST}` thay cho chuyển hướng tự động: `log main` (cùng bộ lọc) + `log_name main` + `redir https://{$LANDING_HOST}{uri} 308`. Có site `http://` riêng thì Caddy không sinh chuyển hướng tự động cho host đó; server :80 chỉ có logger `main`, nên tệp `events` không thể nhận dòng nào từ :80. Trả lời giữ nguyên (308, cùng path và query); ACME HTTP-01 vẫn được trả trước. Log `main` giữ nguyên (stdout, IP /24, query `?[q]`). Regex/allowlist, `landing_events_on/off` và kiểm tra route của `deploy-landing.sh` (ARC 209-04/11, một `log_name events`) không đổi. Khác biệt nhỏ: dòng 308 của `http://www…` giờ ghi bằng logger mặc định `http.log.access` (cùng bộ lọc, stdout), trước là `log0`.
+- **Ca kiểm mới (`infra/ci/check-caddy-landing.sh` mục 5b, container "on" mở thêm :80):** đúng ca 08/12 (`GET /`, HTTP/1.1, Host không cổng, không query) → 308; `http://…/` → 308; `http://…/rooms?utm_source=x` → 308; POST tín hiệu hợp lệ qua `http://` → 308; `http://www…/` → 308; `https://www…/rooms` → 301; `redir` `/en`, `/en/rooms`, `/book/`, `/vi/book/` → 301. Sau mỗi ca tệp events không thêm dòng; dòng 308 nằm ở stdout logger `main`, IP /24, không query. Check đỏ trên Caddyfile cũ (6 FAIL), xanh trên bản sửa (143 ok).
+- **Trạng thái:** Fixed – chờ SEC + deploy. Cài production: `rounds/round-05/outputs/OPS/report.md` §23.11.
