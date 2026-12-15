@@ -37,10 +37,10 @@ Thiết kế đúng hướng và chặt: không có đường HTTP, mật khẩu
 
 ### FB-R5-SEC-BE-215-01
 - Mức độ: Major
-- Vị trí: CI job `gitleaks`, run 49486476702 trên `7911b088`: `product/services/api/test/owner-password-reset-units.test.ts` dòng 17 `const SECRET = 'Calm-pine-morning-4417';` (log: RuleID `generic-api-key`, leaks found: 1)
+- Vị trí: CI job `gitleaks`, run 49486476702 trên `7911b088`: `product/services/api/test/owner-password-reset-units.test.ts` dòng 17 (hằng `SECRET` gán mật khẩu tạm giả) (log: RuleID `generic-api-key`, leaks found: 1)
 - Vấn đề: PR chỉ có một commit và gitleaks fail trên commit đó, trong khi `main` xanh. Log xác nhận quy tắc mặc định `generic-api-key` bắt tên biến `SECRET` gán chuỗi dài. Giá trị là mật khẩu tạm giả của test, không phải bí mật thật.
 - Vì sao quan trọng: CI đỏ chặn merge; và mỗi lần bỏ qua gitleaks là lần đội quen coi cảnh báo bí mật là nhiễu.
-- Đề xuất sửa: cách ưu tiên: đổi tên hằng thành `TEMP` (như test integration đã dùng) để không thêm mục allowlist. Nếu vẫn bị bắt vì giá trị: thêm regex neo chính xác `^Calm-pine-morning-4417$` vào `.github/gitleaks.toml`, kèm lý do, theo cách các mục `Wrong-pass-2026` đang làm. Không dùng allowlist theo đường dẫn cả thư mục `test/`. Vì gitleaks quét toàn lịch sử: sửa bằng commit mới thì commit cũ vẫn bị quét, nên hoặc squash/amend commit của PR (branch chưa merge), hoặc thêm SHA đầy đủ vào `commits` của `gitleaks.toml` kèm ghi chú SEC đã xem. SEC đồng ý trước cả hai cách.
+- Đề xuất sửa: cách ưu tiên: đổi tên hằng thành `TEMP` (như test integration đã dùng) để không thêm mục allowlist. Nếu vẫn bị bắt vì giá trị: thêm regex neo chính xác `^<giá trị của hằng>$` vào `.github/gitleaks.toml`, kèm lý do, theo cách các mục `Wrong-pass-2026` đang làm. Không dùng allowlist theo đường dẫn cả thư mục `test/`. Vì gitleaks quét toàn lịch sử: sửa bằng commit mới thì commit cũ vẫn bị quét, nên hoặc squash/amend commit của PR (branch chưa merge), hoặc thêm SHA đầy đủ vào `commits` của `gitleaks.toml` kèm ghi chú SEC đã xem. SEC đồng ý trước cả hai cách. Lưu ý: commit review đầu tiên của SEC trên branch này (`b44d2f1e`) đã chép nguyên dòng test vào file review, nên nhiều khả năng cũng bị `generic-api-key` bắt; commit sau đã gỡ. Khi squash thì gộp cả `b44d2f1e`; khi dùng `commits` thì thêm cả SHA đó (hoặc dùng regex neo theo giá trị, phủ cả hai). Lỗi này của SEC, không phải của BE.
 - Trạng thái: Open
 
 ### FB-R5-SEC-BE-215-02
