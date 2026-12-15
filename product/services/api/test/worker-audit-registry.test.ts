@@ -100,6 +100,7 @@ describe('allowlists live outside the Nest module files (no DB)', () => {
       'worker-jobs.ts',
       'admin/production-bootstrap-cli.ts',
       'admin/mfa-operator-reset-cli.ts',
+      'admin/owner-password-reset-cli.ts',
     ]) {
       expect(readFileSync(join(SRC, entry), 'utf8'), entry).toMatch(
         /^import '\.\.?\/(\.\.\/)?audit-entities';$/m,

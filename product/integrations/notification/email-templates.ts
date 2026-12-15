@@ -4,7 +4,7 @@
 // guideline fallbacks Georgia / Arial (most mail clients do not load web fonts).
 // Security rules: no codes, no secrets, no links (a security notice that asks you to click is what phishing looks
 // like), no username, no account number. Every parameter is HTML-escaped; unknown templates are refused.
-// One layout for all five (v1.0.4, CPY FB-R4-CPY-INT-03/05): main sentence(s) → own "Time:" / "Thời điểm:" line
+// One layout for all of them (v1.0.4, CPY FB-R4-CPY-INT-03/05): main sentence(s) → own "Time:" / "Thời điểm:" line
 // (only with occurredAt) → action; the shared footer says once that these notices never carry links.
 // Terms follow Desk (content-guide section 3, CPY FB-R4-CPY-INT-104-03 / INT-CPY-31-06): owner = "the owner" /
 // "chủ đầu tư", 2FA = "2-step verification" / "xác thực 2 bước", "receiving account" / "tài khoản nhận chuyển khoản".
@@ -23,6 +23,7 @@ export const STAFF_EMAIL_TEMPLATES = [
   'mfa_reset_by_operator',
   'receiving_account_changed',
   'email_changed',
+  'password_reset_by_operator',
 ] as const;
 export type StaffEmailTemplate = (typeof STAFF_EMAIL_TEMPLATES)[number];
 
@@ -84,7 +85,7 @@ function copyFor(t: StaffEmailTemplate, p: Readonly<Record<string, string>>): Co
     'Nếu không phải bạn, hãy báo chủ đầu tư hoặc đội OTTIMO ngay trong hôm nay và đổi mật khẩu.';
   const ownerEn = 'If this was not expected, check with them today.';
   const ownerVi = 'Nếu việc này không được báo trước, hãy kiểm tra với người đó trong hôm nay.';
-  // Own line, same in all five templates (CPY FB-R4-CPY-INT-03): occurredAt already ends with "(GMT+7)", so it is
+  // Own line, same in every template (CPY FB-R4-CPY-INT-03): occurredAt already ends with "(GMT+7)", so it is
   // never put in brackets; no line at all without occurredAt.
   const timeEn = p.occurredAt ? [`Time: ${p.occurredAt}`] : [];
   const timeVi = p.occurredAt ? [`Thời điểm: ${p.occurredAt}`] : [];
@@ -170,6 +171,40 @@ function copyFor(t: StaffEmailTemplate, p: Readonly<Record<string, string>>): Co
           ...timeVi,
           'Hãy mở OTTIMO Desk như thường lệ và kiểm tra tài khoản nhận. Nếu bạn không được báo trước, hãy làm ngay trong hôm nay.',
         ],
+      };
+    }
+    case 'password_reset_by_operator': {
+      // R5 (INV 15/12): the OTTIMO technical team set a temporary password for the only owner (admin command
+      // owner-password-reset, no endpoint). 2-step verification is unchanged – say so, it is what keeps the account
+      // safe. The owner is the person concerned, so "contact the owner" is not offered: the team is.
+      const staffViMid = p.staffName?.trim() || 'một nhân viên';
+      return {
+        subjectEn: 'Security notice: your password was reset',
+        subjectVi: 'Thông báo bảo mật: mật khẩu đã được đặt lại',
+        en: owner
+          ? [
+              `${who}'s OTTIMO Desk password was reset by the OTTIMO technical team.`,
+              ...timeEn,
+              ownerEn,
+            ]
+          : [
+              'Your OTTIMO Desk password was reset by the OTTIMO technical team.',
+              ...timeEn,
+              'Sign in with the temporary password, then choose a new one. Your 2-step verification has not changed.',
+              'If you did not ask for this, contact the OTTIMO team today.',
+            ],
+        vi: owner
+          ? [
+              `Mật khẩu OTTIMO Desk của ${staffViMid} đã được đội kỹ thuật OTTIMO đặt lại.`,
+              ...timeVi,
+              ownerVi,
+            ]
+          : [
+              'Mật khẩu OTTIMO Desk của bạn đã được đội kỹ thuật OTTIMO đặt lại.',
+              ...timeVi,
+              'Hãy đăng nhập bằng mật khẩu tạm rồi đặt mật khẩu mới. Xác thực 2 bước của bạn không thay đổi.',
+              'Nếu bạn không yêu cầu việc này, hãy báo đội OTTIMO ngay trong hôm nay.',
+            ],
       };
     }
     case 'email_changed':
@@ -298,8 +333,8 @@ function cleanParams(params: Readonly<Record<string, string>>): Record<string, s
 
 const FOOTER_EN = 'This is an automatic message from OTTIMO Desk. Please do not reply.';
 const FOOTER_VI = 'Đây là thư tự động từ OTTIMO Desk. Vui lòng không trả lời thư này.';
-// Shared anti-phishing footer of all five templates (v1.0.4, CPY FB-R4-CPY-INT-05 option A, chosen text of CPY
-// round 2). "security notices" for all five: each one warns about the safety of an account or of the money route.
+// Shared anti-phishing footer of every template (v1.0.4, CPY FB-R4-CPY-INT-05 option A, chosen text of CPY
+// round 2). "security notices" for all of them: each one warns about the safety of an account or of the money route.
 // "any code" (CPY FB-R4-CPY-INT-104-03): covers both the 2-step verification code and the recovery codes.
 export const NO_LINK_EN =
   'OTTIMO security notices never contain links and never ask for your password or any code.';

@@ -519,6 +519,7 @@ describe('staff e-mail templates (OTTIMO brand guideline)', () => {
         'mfa_reset_by_operator',
         'receiving_account_changed',
         'email_changed',
+        'password_reset_by_operator',
       ]);
       expect(typeof notificationEntry.isStaffEmailTemplate).toBe('function');
       for (const t of notificationEntry.STAFF_EMAIL_TEMPLATES) {
@@ -556,6 +557,49 @@ describe('staff e-mail templates (OTTIMO brand guideline)', () => {
       ].map((m) => m[1] as string);
       for (const t of asked) expect(notificationEntry.isStaffEmailTemplate(t), t).toBe(true);
     });
+  });
+
+  // R5 (INV 15/12): owner-password-reset admin command – the owner is told the team reset the password, that the
+  // temporary password must be changed and that 2-step verification is unchanged.
+  it('password_reset_by_operator: self and owner copies, 2-step verification unchanged, no password', () => {
+    const at = '15/12/2026 21:05 (GMT+7)';
+    const r = renderStaffEmail('password_reset_by_operator', { audience: 'self', occurredAt: at });
+    expect(r.subject).toBe(
+      'OTTIMO – Security notice: your password was reset / Thông báo bảo mật: mật khẩu đã được đặt lại',
+    );
+    expect(r.text).toContain(
+      [
+        'Your OTTIMO Desk password was reset by the OTTIMO technical team.',
+        `Time: ${at}`,
+        'Sign in with the temporary password, then choose a new one. Your 2-step verification has not changed.',
+        'If you did not ask for this, contact the OTTIMO team today.',
+      ].join('\n'),
+    );
+    expect(r.text).toContain(
+      [
+        'Mật khẩu OTTIMO Desk của bạn đã được đội kỹ thuật OTTIMO đặt lại.',
+        `Thời điểm: ${at}`,
+        'Hãy đăng nhập bằng mật khẩu tạm rồi đặt mật khẩu mới. Xác thực 2 bước của bạn không thay đổi.',
+        'Nếu bạn không yêu cầu việc này, hãy báo đội OTTIMO ngay trong hôm nay.',
+      ].join('\n'),
+    );
+    // The self copy never names the person (G-BE-4) and never contains a link.
+    const named = renderStaffEmail('password_reset_by_operator', {
+      audience: 'self',
+      staffName: 'Lan',
+    });
+    expect(named.text).not.toContain('Lan');
+    expect(r.html).not.toMatch(/href=|https?:/);
+    const owner = renderStaffEmail('password_reset_by_operator', {
+      audience: 'owner',
+      staffName: 'Lan',
+    });
+    expect(owner.text).toContain(
+      "Lan's OTTIMO Desk password was reset by the OTTIMO technical team.",
+    );
+    expect(owner.text).toContain(
+      'Mật khẩu OTTIMO Desk của Lan đã được đội kỹ thuật OTTIMO đặt lại.',
+    );
   });
 
   it('refuses an unknown template', () => {
