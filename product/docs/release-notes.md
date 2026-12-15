@@ -10,11 +10,22 @@ Từ 01/11/2026 bản vá đi theo **đợt**: đợt nào xong trước thì l�
 - **v1.0.4** – giữ chỗ quá hạn, đăng nhập 2 bước trên app nhân viên, đặt lại xác thực 2 bước, ngày kết thúc HĐ khi gia hạn, giá hẹn của căn mới, thông báo xử lý dữ liệu bản 2, các lỗi tiền ở đặt phòng, nhận phòng, trả phòng. Đã phát hành 06/11 14:10.
 - **Website mới (LP-v2)** – 5 ngôn ngữ, form gửi yêu cầu, giá ước tính. Đã phát hành 06/11, cùng mã với v1.0.4 (tag `landing-v2.0.0`). Giá web bật cùng ngày.
 - **v1.0.7** – phiếu tháng cho khách dài hạn (tiền thuê, điện, nước, dịch vụ), cùng gói sửa để đưa khách dài hạn đang ở lên Desk. Đã phát hành 20/11 08:52.
+- **v1.0.8** – đang gom. Có: đội kỹ thuật đặt lại mật khẩu chủ đầu tư trên máy chủ. **Chưa phát hành.**
 - **v1.0.5** – bản bảo trì đợt 1 (chỉ những việc đã gộp tới 16/11) + website chỉ bán thuê dài hạn, giá "From X / month" lấy từ Desk (FB-INV-010 Đợt 1). **Đã cắt bản 16/11, chờ lên production.** Việc đã hẹn mà chưa xong dời sang v1.0.6.
 
 PO chốt phạm vi v1.0.3 ngày 03/11 (`rounds/round-04/plan-v1.0.3.md`): v1.0.3 chỉ sửa thư báo bảo mật để chắc kịp hạn 09/11. Các bảng "Chưa có" bên dưới đã ghi theo số mới (cập nhật 04/11).
 
 ---
+
+## v1.0.8 – Đang gom
+
+- Trạng thái: **Chưa phát hành.** Mục này ghi dần các việc đã gộp vào `main`, chờ cắt bản.
+
+### Có trong bản này
+
+| Nhóm | Anh/chị sẽ thấy gì |
+|---|---|
+| **Đặt lại mật khẩu chủ đầu tư** (R5, yêu cầu 15/12) | Chủ đầu tư duy nhất quên mật khẩu Desk: đội kỹ thuật chạy lệnh `owner-password-reset` trên máy chủ (không có nút hay đường web nào). Anh/chị tự gõ mật khẩu tạm trên Terminal máy Mac, màn hình không hiện chữ, đội không thấy mật khẩu. Lệnh đăng xuất mọi máy, gỡ khóa do gõ sai, **giữ nguyên xác thực 2 bước**, ghi nhật ký bảo mật và gửi thư báo tới email của anh/chị. Lần đăng nhập tới Desk bắt đổi mật khẩu. Còn chủ đầu tư khác đang hoạt động thì lệnh từ chối: người đó đặt lại trên Desk. Hướng dẫn: `01` mục 1.7; lệnh: `infra/server/README.md` mục 12.1a |
 
 ## landing-v2.3.0 – Đếm lượt xem ẩn danh trên ottimo.vn (FB-INV-014)
 

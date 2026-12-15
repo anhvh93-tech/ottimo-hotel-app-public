@@ -243,7 +243,7 @@ Thiết kế, lý do, DNS, RAM, kiểm thử: `rounds/round-03/outputs/OPS/v1-pr
 | Ghi phiên bản thông báo website (US-155; LP-v2: mọi ngôn ngữ của image) | `…/bin/publish-privacy-notice.sh --landing-tag <sha-… đang chạy> --version <YYYY-MM-DD> --property DLT --operator <id> [--apply]` – mục 12.3 bước 6, thứ tự LP-v2 cuối mục 12.3 |
 | Diễn tập khôi phục | `restore-drill.sh --identity <khóa prod> --from ~/.ottimo/backups/ottimo-prod --api-image ghcr.io/<owner>/ottimo-api:<tag>` – so khớp tệp `counts` |
 
-Mọi script trong `/opt/ottimo-prod/infra/server/bin` tự hiểu là production (tệp mốc), không cần `OTTIMO_HOME`. Khôi phục 2FA bằng lệnh quản trị (SEC 06.33): có thủ tục, lưu ngoài repo. SEC duyệt ngày: (chưa – chờ diễn tập staging). Diễn tập staging ngày: (chưa).
+Mọi script trong `/opt/ottimo-prod/infra/server/bin` tự hiểu là production (tệp mốc), không cần `OTTIMO_HOME`. Khôi phục 2FA bằng lệnh quản trị (SEC 06.33): có thủ tục, lưu ngoài repo. Đặt lại mật khẩu chủ đầu tư duy nhất (từ v1.0.8): mục 12.1a. SEC duyệt ngày: (chưa – chờ diễn tập staging). Diễn tập staging ngày: (chưa).
 
 ### 12.1 Khởi tạo production lần đầu (R3-OPS-02 – chạy **một lần**, sau deploy app đầu tiên)
 
@@ -288,6 +288,36 @@ cd /tmp
 - Chạy lần hai (DB đã có cơ sở) → `refused: …`, mã thoát 2, không ghi gì. Lỗi giữa chừng → giao dịch hủy toàn bộ, chạy lại được.
 - Sau đó INV nhập trên app: giá niêm yết từng căn, `ota_base_rate`, tài khoản nhận VietQR (màn R3-Q51, chỉ OWN), mật khẩu Wi-Fi, hạng phòng công khai của các căn Studio, hàng minibar; xem lại các tham số nhãn GĐ/PL trên màn Tham số.
 - Danh sách giá trị mặc định: `services/api/src/admin/production-defaults.ts` (DOM đối chiếu BR v0.4.1 mục 13 trước lần chạy thật).
+
+### 12.1a Đặt lại mật khẩu chủ đầu tư (`owner-password-reset`, từ v1.0.8)
+
+Dùng khi **chủ đầu tư duy nhất quên mật khẩu Desk**. Cùng khuôn với lệnh đặt lại 2 bước (SEC 06.33, ESC-027 B, BR-437): lệnh quản trị chạy trong container `api` đang chạy, **không có endpoint HTTP**. Mã: `services/api/src/admin/owner-password-reset-cli.ts`, wrapper `services/api/scripts/owner-password-reset.sh` (bundle máy chủ chỉ có `infra/`, nên trên máy chủ gọi thẳng qua `dc` như dưới).
+
+- **Ai chạy:** INV, từ Terminal trên Mac của mình, bằng khóa SSH quản trị cá nhân (`ottimo-admin`, như 12.1). ORC/agent chỉ chuẩn bị lệnh, **không chạy và không thấy mật khẩu tạm**. Mật khẩu tạm chỉ đi qua `read -rs` và ống SSH (khuôn `docs/runbook-vps-moi.md` mục 1.2): không nằm trong tham số, lịch sử shell, log, audit hay output.
+- **Lệnh từ chối** (mã thoát 3) khi: không có tên đăng nhập này, tài khoản không có vai `owner`, tài khoản đã khóa hẳn (`disabled`), hoặc **còn chủ đầu tư khác đang hoạt động** có quyền `owner` trên mọi cơ sở của người này. Ca cuối: người đó **Đặt lại mật khẩu** trên Desk (Người dùng & vai), không dùng lệnh này.
+- **Tác dụng, một giao dịch:** hash mới; `must_change_password = true` (Desk bắt đổi mật khẩu ở lần đăng nhập tới); gỡ khóa do gõ sai (bộ đếm, khóa tạm, trạng thái `locked` → `active`); tăng `roles_version`, thu hồi mọi phiên (lý do `password_reset`), xóa lượt đăng nhập 2 bước đang dở; **không gỡ 2 bước** (khóa bí mật, mã khôi phục, máy tin cậy giữ nguyên); `audit_event` loại `security`, hành động `user.password_reset_by_operator` (người chạy, mã phiếu, lý do – không có mật khẩu); thư bảo mật `password_reset_by_operator` tới email của tài khoản qua outbox.
+- **Mã thoát:** `0` xong · `2` tham số hoặc stdin sai (thiếu cờ, cờ lạ như `--password`, stdin là terminal, rỗng, hơn một dòng) · `3` từ chối như trên · `4` mật khẩu tạm không đạt chính sách (10–256 ký tự, không chứa tên đăng nhập hay "ottimo", không phải mật khẩu phổ biến) · `1` lỗi khác. Mọi mã khác 0: **không đổi gì**. Output đúng **một dòng**, không có tên đăng nhập, email chỉ dạng che `o***@e***.test`.
+
+**0. Kiểm image có lệnh** (production phải đang chạy v1.0.8 trở lên; bản cũ hơn báo `Cannot find module`, mã 1):
+```bash
+ssh -i ~/.ssh/ottimo_ops -o BatchMode=yes ottimo-admin@<IP máy chủ> 'cd /tmp && sudo -n -u ottimo /opt/ottimo-prod/infra/server/bin/dc exec -T api test -f dist/admin/owner-password-reset-cli.js && echo "CO LENH"'
+```
+
+**1. INV gõ trên Terminal của Mac** (không dùng `ssh -t`: lệnh từ chối stdin là terminal). Mật khẩu tạm chọn mới, chỉ dùng một lần, gõ hai lần cho chắc, màn hình không hiện chữ. Thay ba chỗ `<…>`; `--reason` không ghi dữ liệu cá nhân:
+```bash
+printf 'Mat khau tam: '; read -rs p; echo; printf 'Go lai: '; read -rs p2; echo
+if [ "$p" = "$p2" ]; then printf '%s\n' "$p" | ssh -i ~/.ssh/ottimo_ops -o BatchMode=yes ottimo-admin@<IP máy chủ> 'cd /tmp && sudo -n -u ottimo /opt/ottimo-prod/infra/server/bin/dc exec -T api node dist/admin/owner-password-reset-cli.js --username <tên đăng nhập Desk> --operator <người chạy> --ticket PW-<YYYYMMDD> --reason "owner forgot the Desk password"'; echo "MA THOAT: $?"; else echo "HAI LAN GO KHAC NHAU - GO LAI"; fi; unset p p2
+```
+**Đúng là:** một dòng `ok: temporary password set, change required at next sign-in, 2-step verification kept, <n> session(s) revoked[, login lock cleared], security e-mail queued to o***@…` rồi `MA THOAT: 0`. Mã `4`: chọn mật khẩu tạm khác, chạy lại (không có gì bị đổi). Mã `3` với câu `another active owner …`: dùng Desk. Xong: Cmd+K.
+
+**2. Kiểm sau** (cùng buổi):
+1. INV đăng nhập Desk bằng mật khẩu tạm → Desk hỏi **mã 6 số** như thường lệ (2 bước còn nguyên) → Desk bắt **Đổi mật khẩu** → đặt mật khẩu mới, lưu ngay vào trình quản lý mật khẩu.
+2. INV nhận thư "Security notice: your password was reset / Thông báo bảo mật: mật khẩu đã được đặt lại". Dòng `ok` ghi `no e-mail on file` thì không có thư: INV nhập email ở **Bảo mật tài khoản** sau khi vào được.
+3. Có dòng nhật ký (một phiên SSH quản trị, như cuối 12.1):
+   ```sh
+   cd /tmp && sudo -u ottimo /opt/ottimo-prod/infra/server/bin/dc exec -T postgres sh -c 'psql -X -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT action, occurred_at, after->>'"'"'ticketRef'"'"' FROM audit_event WHERE category = '"'"'security'"'"' AND action = '"'"'user.password_reset_by_operator'"'"' ORDER BY occurred_at DESC LIMIT 1"'
+   ```
+4. ORC ghi vào decision-log: giờ UTC, người chạy, mã phiếu, mã thoát. **Không** ghi tên đăng nhập, email hay mật khẩu.
 
 ### 12.2 API chạy đúng 1 bản (US155-04, SEC FB-R3-SEC-US155-04)
 
