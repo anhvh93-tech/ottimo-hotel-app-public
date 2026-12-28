@@ -26,13 +26,13 @@
     "@fontsource/onest": "5.2.8"
   },
   "devDependencies": {
-    "@astrojs/check": "0.9.10",
-    "@astrojs/sitemap": "3.7.4",
-    "@types/node": "^22.10.2",
-    "astro": "7.3.8",
+    "@astrojs/check": "0.9.12",
+    "@astrojs/sitemap": "3.7.8",
+    "@types/node": "^22.20.8",
+    "astro": "7.5.3",
     "jsdom": "^26.1.0",
-    "prettier": "^3.4.2",
-    "subset-font": "2.9.0",
+    "prettier": "^3.10.3",
+    "subset-font": "2.10.0",
     "typescript": "~5.8.3",
     "vitest": "^4.1.12"
   },
